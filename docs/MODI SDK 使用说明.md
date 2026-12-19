@@ -12,7 +12,7 @@ SDK 不直接驱动电机。运行 SDK 程序前，应先在机器人控制器�
 ## 2. 运行要求
 
 - Linux x86_64 或 ARM64。
-- 与发布包一致的 Ubuntu、glibc 和 ROS 2 发行版；推荐 Ubuntu 22.04、ROS 2 Humble。
+- 与发布包兼容的 Linux 和 glibc，推荐 Ubuntu 22.04。客户端无需安装 ROS 2。
 - SDK 与 `modi_system` 使用兼容的 `modi_system_msgs`、Fast DDS 主次版本和 QoS。
 - SDK 的 DDS Domain ID 与机器人系统一致。
 - 运动控制前确认机器人周围无人、急停可用且机械限位正确。
@@ -32,13 +32,12 @@ modi_sdk_<版本>_<平台>_<架构>_<Git短提交>.zip
 解压并加载环境：
 
 ```bash
-unzip modi_sdk_*.zip -d modi_sdk
-cd modi_sdk
-source /opt/ros/humble/setup.bash
-source setup.bash
+unzip modi_sdk_*_linux_*.zip
+cd modi_sdk_*_linux_*
+source ./setup.bash
 ```
 
-每次打开新终端都需要执行两条 `source` 命令。若希望自动加载，可将实际路径写入
+每次打开新终端都需要执行一次 `source` 命令。若希望自动加载，可将实际路径写入
 `~/.bashrc`。
 
 ## 4. 发布包结构
@@ -47,44 +46,24 @@ source setup.bash
 modi_sdk/
 ├── include/                 # SDK 及依赖的公开头文件
 ├── lib/                     # SDK、DDS 与随包运行库
-│   └── modi_sdk/            # 已编译示例程序
-├── share/                   # CMake、ament 与接口资源
+├── docs/                    # 用户文档
+├── example/                 # 示例源码
+├── share/                   # CMake 配置与接口资源
 ├── setup.bash
 ├── local_setup.bash
 ├── version
 └── CHANGELOG.md
 ```
 
-用户文档安装在 `share/modi_sdk/docs/`。
-
 ## 5. 编译并运行示例
 
-发布包在 `share/modi_sdk/example/` 中提供示例源码。无需获取 SDK 内部源码，
-只需要加载 ROS 2 和当前 SDK 发布包环境即可编译。
-
-进入 SDK 解压目录并执行：
-
 ```bash
-source /opt/ros/humble/setup.bash
-source setup.bash
-
-cd share/modi_sdk/example
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j"$(nproc)"
+cmake -S example -B build/example -DCMAKE_BUILD_TYPE=Release
+cmake --build build/example --parallel "$(nproc)"
+./build/example/single_arm_example_robot_state <robot_id>
 ```
 
-编译完成后，可先运行不会主动下发运动目标的单臂状态示例：
-
-```bash
-./build/single_arm_example_robot_state
-```
-
-如果不需要重新编译，发布包的 `lib/modi_sdk/` 目录也包含已编译的示例程序。
-在 SDK 解压目录可以直接运行：
-
-```bash
-./lib/modi_sdk/single_arm_example_robot_state
-```
+以上命令在已加载 SDK 环境的解压目录执行。将 `<robot_id>` 替换为控制器配置中的机器人 ID。
 
 其他示例包括：
 
@@ -127,11 +106,11 @@ Ctrl+C 或安全/电源状态异常时，先停止周期发布，再通过服务
 
 ```bash
 # <robot_id> 替换为后端 system.robot_id；arm_name 必须来自 GetArmNames()。
-./lib/modi_sdk/single_arm_example_free_drive <robot_id> modi_dm3_l
-./lib/modi_sdk/single_arm_example_free_drive <robot_id> modi_dm3_r
+./build/example/single_arm_example_free_drive <robot_id> modi_dm3_l
+./build/example/single_arm_example_free_drive <robot_id> modi_dm3_r
 
 # 省略 arm_name 时选择 GetArmNames() 返回的第一个臂。
-./lib/modi_sdk/single_arm_example_free_drive <robot_id>
+./build/example/single_arm_example_free_drive <robot_id>
 ```
 
 程序校验臂名及机器人状态，打印 HAL 测量重力，然后调用
@@ -198,7 +177,7 @@ client.Stop();
 
 ### 8.1 `RobotClient::Start()` 失败
 
-- 确认已加载 ROS 2 和 SDK 的 `setup.bash`。
+- 确认已加载发布包自带的 `setup.bash`。
 - 确认发布包架构与目标机一致。
 - 检查依赖动态库：`ldd ./lib/libmodi_sdk.so | grep "not found"`。
 

@@ -14,8 +14,7 @@ cd modi_sdk_0.0.4_linux_arm64_728be8e
 source ./setup.bash
 ```
 
-以下命令均在该目录中执行。编译生成的示例位于 `./build/example/`；如果直接使用发布包
-自带的已编译示例，将命令中的 `./build/example/` 替换为 `./lib/modi_sdk/`。
+以下命令均在该目录中执行。编译生成的示例位于 `./build/example/`。
 
 ## 1. 运行前权限
 
@@ -79,7 +78,7 @@ find ./build/example -maxdepth 1 -type f \
 
 ## 3. 设备管理示例
 
-查看 Domain ID，并依次执行清故障、上电、松抱闸、抱闸、下电：
+查看 Domain ID，并依次执行清故障、上电、下电：
 
 ```bash
 ./build/example/chassis_example_manager chassis_001

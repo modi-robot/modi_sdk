@@ -8,7 +8,6 @@
 先启动机器人侧 `modi_system`。然后打开终端，进入 SDK 解压后的根目录并加载环境：
 
 ```bash
-source /opt/ros/humble/setup.bash
 source ./setup.bash
 ```
 
@@ -27,18 +26,18 @@ cd ~/modi_sdk_demo
 cmake_minimum_required(VERSION 3.16)
 project(modi_sdk_demo LANGUAGES CXX)
 
-find_package(ament_cmake REQUIRED)
 find_package(modi_sdk REQUIRED)
 
 add_executable(modi_sdk_demo src/main.cpp)
 target_compile_features(modi_sdk_demo PRIVATE cxx_std_17)
-ament_target_dependencies(modi_sdk_demo modi_sdk)
+target_link_libraries(modi_sdk_demo PRIVATE modi_sdk::modi_sdk)
 
 install(TARGETS modi_sdk_demo DESTINATION lib/${PROJECT_NAME})
-ament_package()
 ```
 
 ## 3. 完整状态读取程序
+
+将下列程序中的 `<robot_id>` 改为控制器配置中的机器人 ID。
 
 创建 `src/main.cpp`：
 
@@ -60,6 +59,7 @@ int main() {
   std::signal(SIGTERM, SignalHandler);
 
   modi_sdk::RobotClient::Config config;
+  config.target_robot_id = "<robot_id>";
   config.domain_id = 0;  // 必须与机器人系统一致
 
   modi_sdk::RobotClient client(config);
@@ -129,6 +129,7 @@ cmake --build build -j"$(nproc)"
 
 int main() {
   modi_sdk::RobotClient::Config config;
+  config.target_robot_id = "<robot_id>";
   config.domain_id = 0;
 
   modi_sdk::RobotClient client(config);
@@ -263,6 +264,7 @@ int main() {
   std::signal(SIGTERM, SignalHandler);
 
   modi_sdk::RobotClient::Config config;
+  config.target_robot_id = "<robot_id>";
   config.domain_id = 0;
   config.spin_frequency_hz = 1000.0;
   config.spin_cpu_id = 3;
@@ -353,6 +355,7 @@ int main() {
 
 int main() {
   modi_sdk::RobotClient::Config config;
+  config.target_robot_id = "<robot_id>";
   config.domain_id = 0;
 
   modi_sdk::RobotClient client(config);
@@ -457,6 +460,18 @@ int main() {
    并使用 `GetNavigationStatus()` 和 `GetGlobalPath()` 监控执行状态。
 6. 调用 `GetSlamMode(&mode)` 时必须先检查返回码；结束定位可显式调用
    `SetSlamMode(SlamMode::kIdle)`。
+
+单次查询局部路径与实时激光点云时，无需先注册话题。两次调用各自返回独立的地图系快照，调用期间导航状态可能变化。
+
+```cpp
+auto chassis = client.Chassis();
+const auto path = chassis->State()->GetLocalPath();
+const auto cloud = chassis->Slam()->GetPointCloud();
+```
+
+- `path` 最多包含 128 个位姿。没有有效局部路径或查询失败时返回空数组。
+- `cloud.timestamp_ns` 是扫描时间，`cloud.points` 最多包含 5000 个带强度的三维点。仅定位有效时有数据，建图、帧过期或查询失败时返回时间戳为零的空点云。
+- 连续显示仍建议订阅 `/Chassis/State/LocalPath` 和 `/Slam/LocalizationCloud`。
 
 地图列表只包含 chassis system 校验通过的地图名称；当前地图信息同时返回 system
 确认的名称和原始二维栅格，不包含 controller 内部使用的膨胀结果：

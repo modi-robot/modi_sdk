@@ -14,8 +14,7 @@ cd modi_sdk_0.0.4_linux_arm64_728be8e
 source ./setup.bash
 ```
 
-以下命令均在该目录中执行。编译生成的示例位于 `./build/example/`；如果直接使用发布包
-自带的已编译示例，将命令中的 `./build/example/` 替换为 `./lib/modi_sdk/`。
+以下命令均在该目录中执行。编译生成的示例位于 `./build/example/`。
 
 ## 1. 运行前权限
 
@@ -84,7 +83,7 @@ find ./build/example -maxdepth 1 -type f \
 使用《JKJQ整车&充电CAN协议》，与关节 CANopen/CanEvo 接口分开。
 
 存在 `battery` 配置块即创建并初始化电池 HAL；删除整个配置块即不启用。
-`modi_chassis_1` 保留电池配置，`modi_chassis` 没有电池配置。
+`modi_chassis_1` 配置了电池模块。
 无需 `enabled` 开关，也没有电池 `timeout_ms` 参数。
 
 ```yaml
@@ -150,7 +149,7 @@ client.Stop();
 保留原可执行名，内部依次调用上述分项接口，每轮查询后等待 1000 ms，Ctrl-C 退出：
 
 ```bash
-ros2 run modi_sdk chassis_example_battery_state chassis_001
+./build/example/chassis_example_battery_state chassis_001
 ```
 
 首参传入 `chassis_id`，DDS Domain ID 默认使用 `0`；使用其他域时，
@@ -164,7 +163,7 @@ Scope 已订阅这些数组并通过网关 JSON 输出到前端；前端电池�
 示例源码 `example/chassis_example/example_docking_session.cpp`：
 
 ```bash
-ros2 run modi_sdk chassis_example_docking_session chassis_001
+./build/example/chassis_example_docking_session chassis_001
 ```
 
 | 按键 | 操作 |
@@ -191,12 +190,6 @@ SDK 不提供直接充电开关；`StartDocking()` 返回 `0` 表示新会话接
 ### 2.3 超声波雷达读取
 
 ```bash
-ros2 run modi_sdk chassis_example_ultrasonic_radar chassis_001
-```
-
-SDK 发布包中也可运行：
-
-```bash
 ./build/example/chassis_example_ultrasonic_radar chassis_001
 ```
 
@@ -212,7 +205,7 @@ SDK 发布包中也可运行：
 
 ## 3. 设备管理示例
 
-查看 Domain ID，并依次执行清故障、上电、松抱闸、抱闸、下电：
+查看 Domain ID，并依次执行清故障、上电、下电：
 
 ```bash
 ./build/example/chassis_example_manager chassis_001

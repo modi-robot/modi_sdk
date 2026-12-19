@@ -59,6 +59,7 @@
 | Chassis Hardware | Simulation / ChassisSimError | -416001 ~ -416999 | chassis_hal.hpp |
 | Chassis Hardware | HAL Factory / ChassisHalFactoryError | -417001 ~ -417999 | chassis_hal.hpp |
 | Chassis Hardware | Ultrasonic Radar / ChassisUltrasonicRadarError | -418001 ~ -418999 | chassis_hal.hpp |
+| Camera Hardware | Camera HAL / CameraHalError | -421001 ~ -421999 | camera_hal.hpp |
 | Modi Client | Robot Scope / ScopeError | -501001 ~ -501999 | scope.hpp |
 | Modi Client | Robot Frontend / FrontendError | -502001 ~ -502999 | scope.hpp |
 | Modi Client | Chassis Scope / ChassisScopeError | -511001 ~ -511999 | scope.hpp |
@@ -138,6 +139,16 @@
 | -114024 | CHASSIS_SYSTEM_MAPPING_START_FAILED | ChassisSystemError::kMappingStartFailed | 建图启动失败 | 底盘 System 无法创建临时目录或启动 SLAM 建图运行时。 | 检查临时目录权限、雷达状态和 SLAM 日志后重试。 |
 | -114025 | CHASSIS_SYSTEM_MAP_IN_USE | ChassisSystemError::kMapInUse | 地图正在使用 | 指定地图是底盘 System 当前已加载地图，不能删除。 | 先切换到其他地图，或重启 system 清除当前加载状态后再删除。 |
 | -114026 | CHASSIS_SYSTEM_MAP_REMOVE_FAILED | ChassisSystemError::kMapRemoveFailed | 地图删除失败 | 底盘 System 删除地图目录时发生文件系统错误。 | 检查地图目录权限、磁盘状态和 system 日志后重试。 |
+| -114027 | CHASSIS_SYSTEM_DOCKING_STATION_NOT_CONFIGURED | ChassisSystemError::kDockingStationNotConfigured | 充电桩未配置 | 回充需要先回桩，但当前地图没有已配置的充电桩位姿。 | 先设置当前地图的充电桩位姿，再启动回充。 |
+| -114028 | CHASSIS_SYSTEM_MOTION_NOT_PERMITTED | ChassisSystemError::kMotionNotPermitted | 运动条件不满足 | 底盘电源或安全状态不满足本次运动的执行条件。 | 检查上电、急停和故障状态，恢复运动许可后重试。 |
+| -114029 | CHASSIS_SYSTEM_CONTROL_SOURCE_RESTRICTED | ChassisSystemError::kControlSourceRestricted | 控制来源受限 | 当前实体档位、控制板状态或来源仲裁不允许远程请求。 | 确认控制来源和档位，恢复允许的远程控制后重试。 |
+| -114030 | CHASSIS_SYSTEM_MOTION_TASK_CONFLICT | ChassisSystemError::kMotionTaskConflict | 运动任务冲突 | 已有回充、导航或待停稳任务占用本次操作所需的执行资源。 | 先结束当前任务并确认停稳，再提交新请求。 |
+| -114031 | CHASSIS_SYSTEM_COMMAND_SUPERSEDED | ChassisSystemError::kCommandSuperseded | 请求已失效 | 请求等待期间控制代次已变化，旧请求不能继续提交。 | 确认当前任务及控制来源后重新发送请求。 |
+| -114032 | CHASSIS_SYSTEM_BATTERY_UNAVAILABLE | ChassisSystemError::kBatteryUnavailable | 电池接口不可用 | 回充所需的电池或充电控制接口没有接入。 | 检查电池配置、HAL 初始化及充电控制连接。 |
+| -114033 | CHASSIS_SYSTEM_CHARGING_STATION_POSE_INVALID | ChassisSystemError::kChargingStationPoseInvalid | 充电桩位姿无效 | 配置充电桩时的位置或航向不是有限数值。 | 使用有限的地图坐标和航向重新设置桩位。 |
+| -114035 | CHASSIS_SYSTEM_CHARGING_STATION_DATA_INVALID | ChassisSystemError::kChargingStationDataInvalid | 充电桩配置数据无效 | 已配置的充电桩位姿维度或数值无效。 | 修正当前地图中的充电桩配置后重新加载地图。 |
+| -114036 | CHASSIS_SYSTEM_MAP_DIRECTORY_UNAVAILABLE | ChassisSystemError::kMapDirectoryUnavailable | 地图目录不可访问 | 底盘 System 无法访问或枚举地图资源根目录。 | 检查地图根目录、挂载状态和访问权限。 |
+| -114037 | CHASSIS_SYSTEM_MAP_DERIVED_DATA_FAILED | ChassisSystemError::kMapDerivedDataFailed | 地图派生数据重建失败 | 地图编辑已写回，但派生栅格重建失败，暂不允许使用该地图规划。 | 保留已写回的编辑结果，检查资源及日志，重新加载地图后再规划。 |
 
 ## 5. SDK
 
@@ -188,6 +199,7 @@
 | 错误码 | 名称 | 枚举项 | 标题 | 含义/触发条件 | 排查/恢复建议 |
 | ---: | --- | --- | --- | --- | --- |
 | 0 | OK | ModelError::kOk | 操作成功 | 操作已成功完成。 | 无需处理。 |
+| 301006 | WBC_MODEL_UNCHANGED | ModelError::kUnchanged | 配置未变化 | 工具配置与当前配置相同，无需重建计算状态。 | 按成功处理，保留现有模型与控制状态。 |
 | -301001 | WBC_MODEL_NOT_INITIALIZED | ModelError::kNotInitialized | 未初始化 | WBC 机器人模型尚未加载完成，无法查询模型信息。 | 检查初始化顺序、配置和依赖组件状态，结合启动日志修复后重试。 |
 | -301002 | WBC_MODEL_INVALID_MODEL | ModelError::kInvalidModel | 模型无效 | WBC 机器人模型缺少必需的关节、末端或有效结构。 | 检查输入参数、数据格式、数量和取值范围，修正后重试。 |
 | -301003 | WBC_MODEL_JOINT_NOT_FOUND | ModelError::kJointNotFound | 关节不存在 | WBC 模型中不存在请求的关节名称或索引。 | 检查文件路径、安装内容和访问权限，确认文件存在后重试。 |
@@ -235,6 +247,7 @@
 | -305003 | WBC_ALGORITHM_FK_FAILED | AlgorithmError::kFkFailed | 正运动学求解失败 | WBC 正运动学无法从输入关节状态计算末端位姿。 | 检查模型、输入数据和求解参数，排除奇异或非有限值后重试。 |
 | -305004 | WBC_ALGORITHM_DYNAMICS_CALCULATION_FAILED | AlgorithmError::kDynamicsCalculationFailed | 动力学计算失败 | WBC 动力学求解、参数辨识或标定计算失败。 | 检查模型、输入数据和求解参数，排除奇异或非有限值后重试。 |
 | -305005 | WBC_ALGORITHM_NOT_INITIALIZED | AlgorithmError::kNotInitialized | 未初始化 | WBC 运动学求解器或机器人模型尚未初始化。 | 检查初始化顺序、配置和依赖组件状态，结合启动日志修复后重试。 |
+| -305006 | WBC_ALGORITHM_JOINT_VELOCITY_LIMIT | AlgorithmError::kJointVelocityLimit | 关节速度受限 | 当前控制周期内达到目标位姿所需的关节速度超过模型上限。 | 降低末端指令速度后重试。 |
 
 ### 6.6 InterfaceError (-306001 ~ -306999)
 
@@ -297,15 +310,10 @@
 | 错误码 | 名称 | 枚举项 | 标题 | 含义/触发条件 | 排查/恢复建议 |
 | ---: | --- | --- | --- | --- | --- |
 | 0 | OK | ChassisNavigationError::kOk | 操作成功 | 操作已成功完成。 | 无需处理。 |
-| -314001 | CHASSIS_NAVIGATION_NOT_INITIALIZED | ChassisNavigationError::kNotInitialized | 未初始化 | 底盘导航模块尚未初始化就接收导航任务。 | 检查初始化顺序、配置和依赖组件状态，结合启动日志修复后重试。 |
-| -314002 | CHASSIS_NAVIGATION_INVALID_ARGUMENT | ChassisNavigationError::kInvalidArgument | 参数无效 | 导航目标、路径或模式参数缺失或无效。 | 检查输入参数、数据格式、数量和取值范围，修正后重试。 |
-| -314003 | CHASSIS_NAVIGATION_INVALID_STATE | ChassisNavigationError::kInvalidState | 状态无效 | 底盘当前导航状态不允许启动或变更任务。 | 检查地图、模型、目标和运动约束，调整规划条件后重新执行。 |
-| -314004 | CHASSIS_NAVIGATION_LOCALIZATION_UNAVAILABLE | ChassisNavigationError::kLocalizationUnavailable | 定位不可用 | 导航所需的定位结果缺失或不可用。 | 检查相关模块、服务及依赖组件是否已启动并处于可用状态。 |
-| -314005 | CHASSIS_NAVIGATION_BUSY | ChassisNavigationError::kNavigationBusy | 导航任务忙碌 | 底盘导航正在执行现有任务，无法接收新任务。 | 检查地图、模型、目标和运动约束，调整规划条件后重新执行。 |
-| -314006 | CHASSIS_NAVIGATION_NO_ACTIVE_ROUTE | ChassisNavigationError::kNoActiveRoute | 无活动路线 | 请求继续或更新导航时不存在正在执行的路线。 | 检查地图、模型、目标和运动约束，调整规划条件后重新执行。 |
-| -314007 | CHASSIS_NAVIGATION_COMMAND_GENERATION_FAILED | ChassisNavigationError::kCommandGenerationFailed | 命令生成失败 | 底盘导航无法依据当前路径和状态生成运动命令。 | 检查地图、模型、目标和运动约束，调整规划条件后重新执行。 |
-| -314008 | CHASSIS_NAVIGATION_TARGET_UNREACHABLE | ChassisNavigationError::kTargetUnreachable | 目标不可达 | 当前地图或导航条件下目标点不可达。 | 检查地图、模型、目标和运动约束，调整规划条件后重新执行。 |
-| -314009 | CHASSIS_NAVIGATION_UNSUPPORTED_MODE | ChassisNavigationError::kUnsupportedNavigationMode | 导航模式不支持 | 请求的底盘导航模式没有对应实现。 | 检查地图、模型、目标和运动约束，调整规划条件后重新执行。 |
+| -314001 | CHASSIS_NAVIGATION_LOCALIZATION_MISSING | ChassisNavigationError::kLocalizationMissing | 定位信息缺失 | 当前缺少定位信息，无法启动或继续执行任务。 | 先恢复有效定位，确认界面显示的车辆位置正确，再重新下发任务。 |
+| -314002 | CHASSIS_NAVIGATION_EXECUTION_PATH_INCOMPLETE | ChassisNavigationError::kExecutionPathIncomplete | 执行路线或轨迹不完整 | 执行路线或运动轨迹不完整，任务无法继续。 | 等待车辆停稳后重新下发任务。 |
+| -314003 | CHASSIS_NAVIGATION_POSITION_DEVIATION_EXCEEDED | ChassisNavigationError::kPositionDeviationExceeded | 导航位置偏差超限 | 导航位置偏差超过允许范围，任务已终止。 | 检查定位显示与车辆实际位置是否一致，以及停车、转向过程是否稳定；确认后重新下发任务。 |
+| -314004 | CHASSIS_NAVIGATION_TASK_DATA_INCONSISTENT | ChassisNavigationError::kTaskDataInconsistent | 导航任务数据不一致 | 导航点与路线分段信息不一致，任务无法继续。 | 结束当前任务后重新下发。 |
 
 ### 7.5 ChassisAlgorithmError (-315001 ~ -315999)
 
@@ -358,6 +366,7 @@
 | -321004 | SLAM_INTERFACE_UNSUPPORTED_OPERATION | SlamInterfaceError::kUnsupportedOperation | 操作不支持 | 当前 SLAM 模式或实现不支持请求的接口操作。 | 确认当前模块、配置和版本支持该操作，必要时更换实现或调用方式。 |
 | -321005 | SLAM_INTERFACE_FRONTEND_UNAVAILABLE | SlamInterfaceError::kFrontendUnavailable | FRONTEND不可用 | SLAM 数据前端实例未建立或不可用。 | 检查相关模块、服务及依赖组件是否已启动并处于可用状态。 |
 | -321006 | SLAM_INTERFACE_ENGINE_UNAVAILABLE | SlamInterfaceError::kEngineUnavailable | ENGINE不可用 | SLAM 建图或定位引擎实例未建立或不可用。 | 检查相关模块、服务及依赖组件是否已启动并处于可用状态。 |
+| -321007 | SLAM_INTERFACE_ALREADY_INITIALIZED | SlamInterfaceError::kAlreadyInitialized | 重复初始化 | SLAM 模块已初始化，重复请求初始化。 | 开始新会话前先重置模块，再调用初始化。 |
 
 ### 8.2 SlamFrontendError (-322001 ~ -322999)
 
@@ -382,6 +391,12 @@
 | -323005 | SLAM_ALGORITHM_POSE_GRAPH_OPTIMIZATION_FAILED | SlamAlgorithmError::kPoseGraphOptimizationFailed | 位姿图优化失败 | SLAM 位姿图优化无法得到有效结果。 | 检查模型、输入数据和求解参数，排除奇异或非有限值后重试。 |
 | -323006 | SLAM_ALGORITHM_RELOCALIZATION_FAILED | SlamAlgorithmError::kRelocalizationFailed | 重定位失败 | SLAM 在已有地图中重新定位机器人位姿失败。 | 检查模型、输入数据和求解参数，排除奇异或非有限值后重试。 |
 | -323007 | SLAM_ALGORITHM_CONFIDENCE_INSUFFICIENT | SlamAlgorithmError::kConfidenceInsufficient | 定位置信度不足 | 当前 SLAM 定位结果的置信度低于可接受阈值。 | 检查模型、输入数据和求解参数，排除奇异或非有限值后重试。 |
+| -323008 | SLAM_ALGORITHM_MAPPING_SESSION_MISMATCH | SlamAlgorithmError::kMappingSessionMismatch | 建图会话不匹配 | 前端观测所属会话与当前建图会话已绑定的前端会话不同。 | 切换会话时协调重置并初始化前端与建图模块。 |
+| -323009 | SLAM_ALGORITHM_MAPPING_SCAN_SEQUENCE_GAP | SlamAlgorithmError::kMappingScanSequenceGap | 建图扫描序号缺失 | 前端最新观测的序号跳过了当前建图会话等待的扫描。 | 检查逐帧交接顺序，并重新开始建图会话。 |
+| -323010 | SLAM_ALGORITHM_CANDIDATE_DATABASE_LOAD_FAILED | SlamAlgorithmError::kCandidateDatabaseLoadFailed | 候选库加载失败 | 定位候选库无法读取，或其格式、维度及内容不符合要求。 | 检查候选库文件、描述子配置和数据完整性，必要时重新生成候选库。 |
+| -323011 | SLAM_ALGORITHM_CANDIDATE_DATABASE_BUILD_FAILED | SlamAlgorithmError::kCandidateDatabaseBuildFailed | 候选库生成失败 | 地图点云无法生成可用的定位候选描述子。 | 检查地图覆盖、有效点数和候选库生成参数后重试。 |
+| -323012 | SLAM_ALGORITHM_CANDIDATE_DATABASE_SERIALIZE_FAILED | SlamAlgorithmError::kCandidateDatabaseSerializeFailed | 候选库序列化失败 | 定位候选库无法编码为完整的内存归档。 | 检查候选库是否已生成、内部数据是否完整以及可用内存。 |
+| -323013 | SLAM_ALGORITHM_CANDIDATE_DATABASE_SAVE_FAILED | SlamAlgorithmError::kCandidateDatabaseSaveFailed | 候选库保存失败 | 定位候选库无法写入或关闭目标文件。 | 检查候选库状态、目标路径、写入权限和存储空间后重试。 |
 
 ### 8.4 SlamMapEditorError (-324001 ~ -324999)
 
@@ -559,9 +574,23 @@
 | -418009 | CHASSIS_HAL_ULTRASONIC_RADAR_IO_ERROR | ChassisUltrasonicRadarError::kIoError | I/O 错误 | 超声波雷达串口读写发生 I/O 错误。 | 检查设备节点、访问权限、串口占用和物理连接。 |
 | -418010 | CHASSIS_HAL_ULTRASONIC_RADAR_DATA_UNAVAILABLE | ChassisUltrasonicRadarError::kDataUnavailable | 数据不可用 | 当前超声波通道尚未完成有效测量、受到干扰或暂时无法读取一致的缓存快照。 | 等待下一次该通道更新；若持续出现，检查传感器状态和 HAL 日志。 |
 
-## 11. Modi Client
+## 11. Camera Hardware
 
-### 11.1 ScopeError (-501001 ~ -501999)
+### 11.1 CameraHalError (-421001 ~ -421999)
+
+| 错误码 | 名称 | 枚举项 | 标题 | 含义/触发条件 | 排查/恢复建议 |
+| ---: | --- | --- | --- | --- | --- |
+| 0 | OK | CameraHalError::kOk | 操作成功 | 操作已成功完成。 | 无需处理。 |
+| -421001 | CAMERA_HAL_DEVICE_UNAVAILABLE | CameraHalError::kDeviceUnavailable | 设备不可用 | 未找到匹配的相机或无法读取设备信息。 | 检查供电、连接、序列号和设备占用情况。 |
+| -421002 | CAMERA_HAL_START_FAILED | CameraHalError::kStartFailed | 启动失败 | 相机采集管线或输出通道启动失败。 | 检查设备能力、采集配置和启动日志后重试。 |
+| -421003 | CAMERA_HAL_STOP_FAILED | CameraHalError::kStopFailed | 停止失败 | 停止相机采集或释放设备失败。 | 检查设备连接与停止日志，必要时重新连接设备。 |
+| -421004 | CAMERA_HAL_STREAM_FAILED | CameraHalError::kStreamFailed | 数据流异常 | 相机数据的读取、处理或输出失败。 | 检查设备连接、数据格式和采集发布日志。 |
+| -421005 | CAMERA_HAL_FRAME_TIMEOUT | CameraHalError::kFrameTimeout | 图像组超时 | 启动后超过一秒未收到新的完整图像组。 | 检查相机连接、启用流和带宽，恢复后自动更新状态。 |
+| -421006 | CAMERA_HAL_IMU_TIMEOUT | CameraHalError::kImuTimeout | 惯性数据超时 | 已启用的加速度计或陀螺仪超过一秒未更新。 | 检查惯性流和设备连接，视频流仍可独立输出。 |
+
+## 12. Modi Client
+
+### 12.1 ScopeError (-501001 ~ -501999)
 
 | 错误码 | 名称 | 枚举项 | 标题 | 含义/触发条件 | 排查/恢复建议 |
 | ---: | --- | --- | --- | --- | --- |
@@ -574,7 +603,7 @@
 | -501006 | SCOPE_CAN_CAPTURE_FAILED | ScopeError::kCanCaptureFailed | CANCAPTURE失败 | 机器人 Scope 执行 CAN 数据采集或导出失败。 | 查看对应模块日志，检查输入、配置和依赖状态，修正问题后重试。 |
 | -501007 | SCOPE_UPGRADE_FAILED | ScopeError::kUpgradeFailed | UPGRADE失败 | 机器人 Scope 执行设备或软件升级流程失败。 | 查看对应模块日志，检查输入、配置和依赖状态，修正问题后重试。 |
 
-### 11.2 FrontendError (-502001 ~ -502999)
+### 12.2 FrontendError (-502001 ~ -502999)
 
 | 错误码 | 名称 | 枚举项 | 标题 | 含义/触发条件 | 排查/恢复建议 |
 | ---: | --- | --- | --- | --- | --- |
@@ -584,7 +613,7 @@
 | -502003 | FRONTEND_UNSUPPORTED_OPERATION | FrontendError::kUnsupportedOperation | 操作不支持 | 机器人前端当前页面或状态不支持请求的操作。 | 确认当前模块、配置和版本支持该操作，必要时更换实现或调用方式。 |
 | -502004 | FRONTEND_VIEW_STATE_UNAVAILABLE | FrontendError::kViewStateUnavailable | VIEW状态不可用 | 机器人前端缺少执行当前操作所需的页面状态。 | 检查相关模块、服务及依赖组件是否已启动并处于可用状态。 |
 
-### 11.3 ChassisScopeError (-511001 ~ -511999)
+### 12.3 ChassisScopeError (-511001 ~ -511999)
 
 | 错误码 | 名称 | 枚举项 | 标题 | 含义/触发条件 | 排查/恢复建议 |
 | ---: | --- | --- | --- | --- | --- |
@@ -604,7 +633,7 @@
 | -511013 | MAP_NAME_INVALID | ChassisScopeError::kInvalidMapName | 地图名称无效 | 地图名称为空、过长或包含不允许的字符。 | 使用 1 至 64 个中文、英文字母、数字、空格、下划线或短横线。 |
 | -511014 | MAP_NAME_CONFLICT | ChassisScopeError::kMapNameConflict | 地图名称冲突 | 目标地图名称已经存在，系统不会覆盖已有地图。 | 更换地图名称后重新保存。 |
 
-### 11.4 ChassisFrontendError (-512001 ~ -512999)
+### 12.4 ChassisFrontendError (-512001 ~ -512999)
 
 | 错误码 | 名称 | 枚举项 | 标题 | 含义/触发条件 | 排查/恢复建议 |
 | ---: | --- | --- | --- | --- | --- |
