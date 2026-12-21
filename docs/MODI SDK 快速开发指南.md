@@ -5,13 +5,17 @@
 
 ## 1. 准备环境
 
-先启动机器人侧 `modi_system`。然后打开终端，进入 SDK 解压后的根目录并加载环境：
+先启动控制器上的 `modi_system`。首次编译请先按 [SDK README](../README.md#从源码构建时启用单播入口) 安装 colcon 扩展。
+在已编译的工作空间根目录执行
 
 ```bash
-source ./setup.bash
+source install/setup.bash robot_id
 ```
 
-执行 `source ./setup.bash` 时，当前目录中应能看到 `setup.bash` 文件。
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+使用发布包时，在解压根目录执行 `source ./setup.bash robot_id`。
+加载成功后再继续。若提示重名或未找到设备，请先核对 ID 和网络，避免沿用终端中原来的目标。
 
 ## 2. 创建工程
 
@@ -30,21 +34,28 @@ find_package(modi_sdk REQUIRED)
 
 add_executable(modi_sdk_demo src/main.cpp)
 target_compile_features(modi_sdk_demo PRIVATE cxx_std_17)
-target_link_libraries(modi_sdk_demo PRIVATE modi_sdk::modi_sdk)
+if(TARGET modi_sdk::modi_sdk)
+  target_link_libraries(modi_sdk_demo PRIVATE modi_sdk::modi_sdk)
+else()
+  find_package(ament_cmake REQUIRED)
+  ament_target_dependencies(modi_sdk_demo modi_sdk)
+endif()
 
 install(TARGETS modi_sdk_demo DESTINATION lib/${PROJECT_NAME})
 ```
 
 ## 3. 完整状态读取程序
 
-将下列程序中的 `<robot_id>` 改为控制器配置中的机器人 ID。
+第 3、5、6 节的程序读取第 1 节设置的 `MODI_ROBOT_ID` 和 `ROS_DOMAIN_ID`，再将它们传入 `RobotClient::Config`。
 
 创建 `src/main.cpp`：
 
 ```cpp
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <thread>
 
 #include "modi_sdk/robot_client.hpp"
@@ -58,9 +69,15 @@ int main() {
   std::signal(SIGINT, SignalHandler);
   std::signal(SIGTERM, SignalHandler);
 
+  const char* robot_id = std::getenv("MODI_ROBOT_ID");
+  const char* domain_id = std::getenv("ROS_DOMAIN_ID");
+  if (!robot_id || !*robot_id || !domain_id || !*domain_id) {
+    std::cerr << "请先加载 SDK 环境并指定机器人 ID\n";
+    return 1;
+  }
   modi_sdk::RobotClient::Config config;
-  config.target_robot_id = "<robot_id>";
-  config.domain_id = 0;  // 必须与机器人系统一致
+  config.target_robot_id = robot_id;
+  config.domain_id = std::stoi(domain_id);
 
   modi_sdk::RobotClient client(config);
   auto robot = client.Robot();
@@ -121,16 +138,24 @@ cmake --build build -j"$(nproc)"
 
 ```cpp
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <thread>
 #include <vector>
 
 #include "modi_sdk/robot_client.hpp"
 
 int main() {
+  const char* robot_id = std::getenv("MODI_ROBOT_ID");
+  const char* domain_id = std::getenv("ROS_DOMAIN_ID");
+  if (!robot_id || !*robot_id || !domain_id || !*domain_id) {
+    std::cerr << "请先加载 SDK 环境并指定机器人 ID\n";
+    return 1;
+  }
   modi_sdk::RobotClient::Config config;
-  config.target_robot_id = "<robot_id>";
-  config.domain_id = 0;
+  config.target_robot_id = robot_id;
+  config.domain_id = std::stoi(domain_id);
 
   modi_sdk::RobotClient client(config);
   auto robot = client.Robot();
@@ -236,7 +261,9 @@ cmake --build build -j"$(nproc)"
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -263,9 +290,15 @@ int main() {
   std::signal(SIGINT, SignalHandler);
   std::signal(SIGTERM, SignalHandler);
 
+  const char* robot_id = std::getenv("MODI_ROBOT_ID");
+  const char* domain_id = std::getenv("ROS_DOMAIN_ID");
+  if (!robot_id || !*robot_id || !domain_id || !*domain_id) {
+    std::cerr << "请先加载 SDK 环境并指定机器人 ID\n";
+    return 1;
+  }
   modi_sdk::RobotClient::Config config;
-  config.target_robot_id = "<robot_id>";
-  config.domain_id = 0;
+  config.target_robot_id = robot_id;
+  config.domain_id = std::stoi(domain_id);
   config.spin_frequency_hz = 1000.0;
   config.spin_cpu_id = 3;
   config.spin_priority = 90;
@@ -343,6 +376,8 @@ int main() {
 
 ## 7. 完整底盘控制示例
 
+底盘使用组播。请在新终端按[底盘示例](底盘%20SDK%20示例.md)加载环境，将 `chassis_001` 和域号换成实际配置。
+
 下面的程序完成底盘故障清除、上电、低速直行、停止、状态读取和下电。第一次测试时
 建议架空驱动轮，或者确保底盘前方有足够空间并安排人员随时操作急停。
 
@@ -355,7 +390,7 @@ int main() {
 
 int main() {
   modi_sdk::RobotClient::Config config;
-  config.target_robot_id = "<robot_id>";
+  config.target_robot_id = "chassis_001";
   config.domain_id = 0;
 
   modi_sdk::RobotClient client(config);

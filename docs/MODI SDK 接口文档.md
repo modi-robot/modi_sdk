@@ -20,8 +20,19 @@
 
 ### 2.1 Config
 
+在已编译的工作空间根目录执行
+
+```bash
+source install/setup.bash robot_id
+```
+
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+加载成功后，应用可读取 `MODI_ROBOT_ID` 和 `ROS_DOMAIN_ID` 并显式写入下面两个配置字段，参见[使用说明](MODI%20SDK%20使用说明.md#6-客户端配置与生命周期)。
+
 | 字段 | 默认值 | 参数说明 |
 |---|---:|---|
+| `target_robot_id` | 空字符串 | 指定要连接的机器人 ID，对应 `system.robot_id`。 |
 | `domain_id` | `0` | DDS Domain ID，必须与 `modi_system` 一致。 |
 | `spin_frequency_hz` | `1000.0` | 实时话题线程频率，单位 Hz。 |
 | `spin_cpu_id` | `3` | 实时线程绑定的逻辑 CPU 编号。 |

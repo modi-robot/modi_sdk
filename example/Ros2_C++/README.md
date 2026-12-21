@@ -8,45 +8,59 @@
 
 请先编译配套版本的 `modi_system_msgs` 并重新加载工作空间。ROS 2 服务的字段顺序和类型须与 System 的 DDS IDL 一致。旧版单基座消息包仅编译原来的六个订阅示例，不支持 `robot_state --full`。
 
-在工作空间根目录编译时可执行
+首次构建请先按 [SDK README](../../README.md#从源码构建时启用单播入口) 安装 colcon 扩展。在工作空间根目录编译
 
 ```bash
 source /opt/ros/humble/setup.bash
 colcon build --base-paths src --packages-up-to modi_sdk --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
-source install/local_setup.bash
-```
-
-也可以在本目录单独编译。请将工作区路径替换为安装了匹配版本消息包的实际路径。
-
-```bash
-source /opt/ros/humble/setup.bash
-source ~/hao/install/local_setup.bash
-cmake -S . -B build
-cmake --build build -j2
 ```
 
 ## 运行
 
-将 `robot_id` 和 `chassis_id` 换成设备实际配置值。域号须与对应设备一致。下列命令任选一条运行。
+启动 `modi_system` 后，在工作空间根目录执行
 
 ```bash
+source install/setup.bash robot_id
+```
+
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+加载成功后即可使用 `ros2 run`。脚本设置域号和单播配置，`__ns` 使用同一个机器人 ID。
+
+```bash
+ros2 run modi_sdk ros2_dual_arm_example_robot_state --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+```
+
+也可在 `src/modi_client/modi_sdk/example/Ros2_C++` 中单独构建和运行。
+若使用发布包，在解压根目录执行 `source ./setup.bash robot_id`，成功后进入 `example/Ros2_C++`。
+以下命令在示例目录执行，编译后选择一条只读命令。
+
+```bash
+cmake -S . -B build
+cmake --build build -j2
+
+./build/ros2_dual_arm_example_robot_model --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+./build/ros2_dual_arm_example_robot_state --full --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+./build/ros2_dual_arm_example_algorithm --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+./build/ros2_dual_arm_example_rt_topic --once --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+./build/ros2_dual_arm_example_robot_state --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+./build/ros2_dual_arm_example_tool_gripper --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+./build/ros2_dual_arm_example_joint_emcy --ros-args -r __ns:=/"$MODI_ROBOT_ID"
+```
+
+底盘使用组播。新开终端进入上述示例目录，加载普通 ROS 2 和消息包环境，按实际配置指定底盘 ID 和域号。
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/hao/install/local_setup.bash
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_DOMAIN_ID=0
-robot_id=modi_demo_dual
 chassis_id=modi_demo_chassis
-
-./build/ros2_dual_arm_example_robot_model --ros-args -r __ns:=/"$robot_id"
-./build/ros2_dual_arm_example_robot_state --full --ros-args -r __ns:=/"$robot_id"
-./build/ros2_dual_arm_example_algorithm --ros-args -r __ns:=/"$robot_id"
-./build/ros2_dual_arm_example_rt_topic --once --ros-args -r __ns:=/"$robot_id"
-./build/ros2_dual_arm_example_robot_state --ros-args -r __ns:=/"$robot_id"
-./build/ros2_dual_arm_example_tool_gripper --ros-args -r __ns:=/"$robot_id"
-./build/ros2_dual_arm_example_joint_emcy --ros-args -r __ns:=/"$robot_id"
 ./build/ros2_chassis_example_battery_state --ros-args -r __ns:=/"$chassis_id"
 ./build/ros2_chassis_example_base_velocity --ros-args -r __ns:=/"$chassis_id"
 ```
 
-从父目录 `example/` 编译时，可执行文件位于 `build/Ros2_C++/`。通过 colcon 安装并加载工作空间后，也可以用 `ros2 run modi_sdk ros2_dual_arm_example_tool_gripper --ros-args -r __ns:=/"$robot_id"`。
+从父目录 `example/` 编译时，可执行文件位于 `build/Ros2_C++/`。
 
 ## 双臂示例
 

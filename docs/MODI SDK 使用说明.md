@@ -19,6 +19,21 @@ SDK 不直接驱动电机。运行 SDK 程序前，应先在机器人控制器�
 
 ## 3. 获取并加载 SDK
 
+先启动控制器上的 `modi_system`。C++ SDK、Python SDK 和原生 ROS 2 使用相同的加载命令。
+
+### 3.1 开发工作空间
+
+首次构建请按 [SDK README](../README.md#从源码构建时启用单播入口) 安装 colcon 扩展并编译。
+然后在工作空间根目录执行
+
+```bash
+source install/setup.bash robot_id
+```
+
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+### 3.2 SDK 发布包
+
 从发布页下载与目标平台匹配的压缩包：
 
 [https://github.com/modi-robot/modi_sdk/releases](https://github.com/modi-robot/modi_sdk/releases)
@@ -29,16 +44,26 @@ SDK 不直接驱动电机。运行 SDK 程序前，应先在机器人控制器�
 modi_sdk_<版本>_<平台>_<架构>_<Git短提交>.zip
 ```
 
-解压并加载环境：
+发布包的 `setup.bash` 就在解压目录中。以下命令假设当前目录中只有一个对应的 SDK 压缩包。
 
 ```bash
 unzip modi_sdk_*_linux_*.zip
-cd modi_sdk_*_linux_*
-source ./setup.bash
+cd modi_sdk_*_linux_*/
+source ./setup.bash robot_id
 ```
 
-每次打开新终端都需要执行一次 `source` 命令。若希望自动加载，可将实际路径写入
-`~/.bashrc`。
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+### 3.3 确认连接目标
+
+查询需要 Python 3，自动查询远端设备还需要 `iproute2`。成功后可在当前终端查看目标和域号。
+
+```bash
+echo "$MODI_ROBOT_ID $ROS_DOMAIN_ID"
+```
+
+遇到重复 Robot ID 时，脚本打印两个冲突地址并返回 `1`。切换失败时，终端可能仍保留原目标，请先排除故障并重新加载，再运行示例。
+切换目标后请重启已有客户端和 ROS 2 节点。底盘沿用组播，按[底盘示例](底盘%20SDK%20示例.md)单独加载。
 
 ## 4. 发布包结构
 
@@ -57,15 +82,24 @@ modi_sdk/
 
 ## 5. 编译并运行示例
 
+先按第 3 节加载目标，再用只读示例检查状态。开发工作空间可直接运行
+
+```bash
+ros2 run modi_sdk dual_arm_example_robot_state "$MODI_ROBOT_ID"
+```
+
+SDK 发布包在解压根目录编译并运行
+
 ```bash
 cmake -S example -B build/example -DCMAKE_BUILD_TYPE=Release
 cmake --build build/example --parallel "$(nproc)"
-./build/example/single_arm_example_robot_state <robot_id>
+./build/example/dual_arm_example_robot_state "$MODI_ROBOT_ID"
 ```
 
-以上命令在已加载 SDK 环境的解压目录执行。将 `<robot_id>` 替换为控制器配置中的机器人 ID。
+SDK 示例通过命令行接收目标 ID。上面的 C++ 示例默认使用域号 `0`，域号不同时须修改示例中的 `config.domain_id` 并重新编译。
+原生 ROS 2 节点直接使用加载时设置的域号和单播配置。
 
-其他示例包括：
+以下示例按发布包中实际包含的源码编译。`single_arm_example_*` 仅在提供单臂示例源码时可用。
 
 - `single_arm_example_robot_model`：读取单臂模型信息。
 - `single_arm_example_motion_control`：单臂运动控制。
@@ -76,12 +110,12 @@ cmake --build build/example --parallel "$(nproc)"
 - `single_arm_example_free_drive`：按臂启用拖动示教、查询工作模式，并在退出时禁用。
 - `chassis_example_speed_translate`：底盘上电、平移、停止和下电。
 
-运动类示例会驱动真实设备。首次运行前应阅读源码并减小目标位置、速度和加速度。
+下方 `./build/example/` 命令在 SDK 发布包根目录执行。运动类示例会驱动真实设备。首次运行前应阅读源码并减小目标位置、速度和加速度。
 
 ### 双臂 ServoJoint 往复运动示例
 
 ```bash
-./build/example/dual_arm_example_servo_joint <robot_id>
+./build/example/dual_arm_example_servo_joint "$MODI_ROBOT_ID"
 ```
 
 机器人需已上电，所有臂处于位置控制，安全状态为 Normal。示例按
@@ -99,18 +133,18 @@ Ctrl+C 或安全/电源状态异常时，先停止周期发布，再通过服务
 
 ### 拖动示教示例
 
-源码位于 `example/single_arm_example/example_free_drive.cpp`，同时支持单臂和双臂。
+仅包含 `example/C++/single_arm_example/example_free_drive.cpp` 的版本提供此示例，同时支持单臂和双臂。
 先将后端准备到 `Safety=Normal`、`Robot=Running`；示例不会自动上电、释放
 抱闸或下电。默认 DDS Domain ID 为 `0`，非零 Domain 需修改源码中的
 `config.domain_id` 后重新编译。
 
 ```bash
-# <robot_id> 替换为后端 system.robot_id；arm_name 必须来自 GetArmNames()。
-./build/example/single_arm_example_free_drive <robot_id> modi_dm3_l
-./build/example/single_arm_example_free_drive <robot_id> modi_dm3_r
+# arm_name 必须来自 GetArmNames()。
+./build/example/single_arm_example_free_drive "$MODI_ROBOT_ID" modi_dm3_l
+./build/example/single_arm_example_free_drive "$MODI_ROBOT_ID" modi_dm3_r
 
 # 省略 arm_name 时选择 GetArmNames() 返回的第一个臂。
-./build/example/single_arm_example_free_drive <robot_id>
+./build/example/single_arm_example_free_drive "$MODI_ROBOT_ID"
 ```
 
 程序校验臂名及机器人状态，打印 HAL 测量重力，然后调用
@@ -127,9 +161,17 @@ HAL 重力读取返回 `base_link` 坐标系中的测量值；后端会结合当
 
 ## 6. 客户端配置与生命周期
 
+下列 C++ 片段在 `main` 中读取第 3 节设置的环境变量，并显式传给客户端。请包含 `<cstdlib>` 和 `<string>`。
+
 ```cpp
+const char* robot_id = std::getenv("MODI_ROBOT_ID");
+const char* domain_id = std::getenv("ROS_DOMAIN_ID");
+if (!robot_id || !*robot_id || !domain_id || !*domain_id) {
+  return 1;
+}
 modi_sdk::RobotClient::Config config;
-config.domain_id = 0;
+config.target_robot_id = robot_id;
+config.domain_id = std::stoi(domain_id);
 config.spin_frequency_hz = 1000.0;
 config.spin_cpu_id = 3;
 config.spin_priority = 90;

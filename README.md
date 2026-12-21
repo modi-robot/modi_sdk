@@ -100,34 +100,105 @@ uname -m
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake unzip
+sudo apt install -y build-essential cmake unzip python3 iproute2
 ```
 
-### 2. 解压并加载环境
+### 2. 选择机器人
+
+先启动控制器上的 `modi_system`。C++ SDK、Python SDK 和原生 ROS 2 都在已编译的工作空间根目录执行
+
+```bash
+source install/setup.bash robot_id
+```
+
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+首次从源码构建请先完成下方的[单播入口配置](#从源码构建时启用单播入口)。
+
+使用 SDK 发布包时，脚本直接位于解压目录。下载目录中只有一个 SDK 压缩包时可执行
 
 ```bash
 unzip modi_sdk_*_linux_*.zip
-cd modi_sdk_*_linux_*
-
-source ./setup.bash
+cd modi_sdk_*_linux_*/
+source ./setup.bash robot_id
 ```
 
-如果当前目录有多个发布包，请将通配符替换为实际文件名和解压目录名。
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
 
-### 3. 编译示例
+加载成功后，`MODI_ROBOT_ID` 和 `ROS_DOMAIN_ID` 分别保存目标 ID 和域号。
+若检测到多个同名 System，终端会打印冲突地址并拒绝连接。**加载失败时请停止操作**，当前终端可能仍保留上一次的目标。
+
+### 3. 读取机械臂状态
+
+在已编译的开发工作空间中运行
+
+```bash
+ros2 run modi_sdk dual_arm_example_robot_state "$MODI_ROBOT_ID"
+```
+
+在 SDK 发布包根目录中编译并运行
 
 ```bash
 cmake -S example -B build/example -DCMAKE_BUILD_TYPE=Release
 cmake --build build/example --parallel "$(nproc)"
+./build/example/dual_arm_example_robot_state "$MODI_ROBOT_ID"
 ```
 
-先运行不会主动下发运动目标的状态示例：
+此 C++ 示例只接收机器人 ID，默认域号为 `0`。若 `ROS_DOMAIN_ID` 非零，需先在示例中设置 `config.domain_id` 并重新编译。
+SDK 程序仍通过 `RobotClient::Config` 指定目标和域号。原生 ROS 2 节点直接使用脚本配置的单播地址和域号。
+
+### 4. 连接设置
+
+网络禁止广播或需要跨网段时，在 `source` **之前**执行
+`export MODI_DDS_TARGET_IP=192.168.3.75`，将地址换成控制器的实际 IPv4 地址。
+恢复自动查询时执行 `unset MODI_DDS_TARGET_IP` 并重新加载环境。
+
+自动查询先走本机回环。远程连接时，SDK 向各直连网段发送 UDP 6767 查询，仅接受目标 ID 和域号
+匹配的回复，优先选控制器的 `eth0`。同一轮发现多台匹配的控制器会拒绝连接。地址查询用于定位设备，
+不能代替身份认证或网络访问控制。防火墙需放行查询和 DDS 单播，System 的单播发现端口从
+`7402 + 250 × Domain ID` 到 `7409 + 250 × Domain ID` 中选择。建立连接后，如果控制器 IP 或网卡
+发生变化，请重新创建客户端。
+
+**原生 ROS 2** 需要 ROS 2 和配套消息包。完成第 2 步后，可在同一终端查看话题。
 
 ```bash
-./build/example/dual_arm_example_robot_state <robot_id>
+ros2 topic list --no-daemon --spin-time 2
 ```
 
-将 `<robot_id>` 替换为控制器配置中的机器人 ID。运行前请先启动机器人侧 `modi_system`，并确保 SDK 与 System 的 DDS Domain ID 一致。
+指定 ID 时，发布包会在检测到本机已安装且尚未加载 ROS 2 Humble 时尝试加载它。
+其他 ROS 2 环境请事先加载。切换机器人后请重新启动使用该配置的节点。
+
+**离线编译、旧版 System 和底盘** 可在新终端省略 `source` 后的机器人 ID，只加载环境，跳过设备查询。
+连接仅支持组播的旧 System 时，在运行 SDK 客户端前执行 `export MODI_DDS_MODE=multicast`。
+以 `chassis_` 开头的底盘 ID 默认使用组播，其他自定义底盘 ID 也需显式设置组播模式。
+恢复单播时执行 `unset MODI_DDS_MODE`。原生 ROS 2 连接组播设备时需手动指定设备域号。
+
+### 从源码构建时启用单播入口
+
+使用 SDK 发布包可跳过本节。源码开发者在运行 colcon 的 Python 环境中安装一次扩展。
+以下命令在工作空间根目录执行，需要已安装 ROS 2、colcon、pip 和 wheel。
+
+```bash
+python3 -m pip install --user --no-index --no-build-isolation --no-deps ./src/modi_client/modi_sdk/colcon
+source /opt/ros/humble/setup.bash
+colcon build --base-paths src --packages-up-to modi_sdk --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
+```
+
+扩展在构建时把单播配置写入 `install/setup.bash`，支持隔离安装和合并安装。
+未安装扩展时，colcon 生成的根脚本只加载常规环境，传入机器人 ID 不会配置单播。
+编译后，C++、Python 和原生 ROS 2 都在工作空间根目录执行
+
+```bash
+source install/setup.bash robot_id
+```
+
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+加载成功后，可查看目标 ID 和域号。
+
+```bash
+echo "$MODI_ROBOT_ID $ROS_DOMAIN_ID"
+```
 
 ## 示例中心
 
@@ -169,7 +240,7 @@ IK 或规划失败时返回错误并保留原轨迹；末端路径不保证为�
 运行前手动上电、退出拖动并结束已有运动。
 
 ```bash
-./build/example/dual_arm_example_follow_joint <robot_id> [domain_id]
+./build/example/dual_arm_example_follow_joint "$MODI_ROBOT_ID" "$ROS_DOMAIN_ID"
 ```
 
 FollowPose 示例沿用相同初始关节、固定中心和随机范围，直接调用 FollowPose，
@@ -178,7 +249,7 @@ FollowPose 示例沿用相同初始关节、固定中心和随机范围，直接
 Ctrl+C 调用 StopMotion；后台重规划期间保持最后位置输出，末端路径不保证为直线。
 
 ```bash
-./build/example/dual_arm_example_follow_pose <robot_id> [domain_id]
+./build/example/dual_arm_example_follow_pose "$MODI_ROBOT_ID" "$ROS_DOMAIN_ID"
 ```
 
 ## 文档中心
@@ -201,7 +272,7 @@ modi_sdk_<版本>_<平台>_<架构>_<Git短提交>/
 ├── include/                    # SDK 和依赖的公开头文件
 ├── lib/                        # SDK、DDS 和运行依赖库
 ├── share/                      # CMake 配置与运行时资源
-├── setup.bash
+├── setup.bash                  # 按机器人 ID 查询设备并配置单播
 ├── local_setup.bash
 ├── version
 └── CHANGELOG.md

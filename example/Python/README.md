@@ -1,10 +1,20 @@
 # MODI SDK Python 示例
 
-在这个目录打开终端，先加载 C++ SDK 的环境，再把 Python 扩展安装目录中的
-`site-packages` 加入 `PYTHONPATH`。下面两条命令中的路径换成实际安装位置。
+首次构建请按 [SDK README](../../README.md#从源码构建时启用单播入口) 安装 colcon 扩展。
+启动 `modi_system` 后，在已编译的工作空间根目录执行
 
 ```bash
-source /path/to/sdk/install/setup.bash
+source install/setup.bash robot_id
+```
+
+<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
+
+加载成功后，进入 `src/modi_client/modi_sdk/example/Python`。使用发布包时，在解压根目录执行
+`source ./setup.bash robot_id`，成功后进入 `example/Python`。若加载失败，请勿继续运行示例。
+
+将 Python 扩展的安装路径换成实际路径，然后执行
+
+```bash
 export PYTHONPATH="/path/to/python/install/lib/python3.10/site-packages${PYTHONPATH:+:$PYTHONPATH}"
 python3 -c 'import modi_sdk'
 ```
@@ -27,14 +37,12 @@ Clang 不在默认搜索路径时，可通过 `MODI_SDK_CLANG_PYTHON_PATH`、
 
 ## 双臂
 
-将 `ROBOT_ID` 设为 System 配置里的 `robot_id`，再运行下面的示例。
-默认 DDS 域为 0，有需要时加 `--domain-id`。
+示例复用加载时查询到的机器人 ID 和域号。
 
 ```bash
-ROBOT_ID=你的_robot_id
-python3 dual_arm_example/example_robot_state.py "$ROBOT_ID"
-python3 dual_arm_example/example_joint_control_params.py "$ROBOT_ID" L_joint1
-python3 dual_arm_example/example_tool_gripper.py "$ROBOT_ID"
+python3 dual_arm_example/example_robot_state.py "$MODI_ROBOT_ID" --domain-id "$ROS_DOMAIN_ID"
+python3 dual_arm_example/example_joint_control_params.py "$MODI_ROBOT_ID" L_joint1 --domain-id "$ROS_DOMAIN_ID"
+python3 dual_arm_example/example_tool_gripper.py "$MODI_ROBOT_ID" --domain-id "$ROS_DOMAIN_ID"
 ```
 
 - 读状态时打印机械臂名、整机和安全状态，以及按 SDK 顺序排列的关节实际角度。
@@ -48,7 +56,7 @@ python3 dual_arm_example/example_tool_gripper.py "$ROBOT_ID"
 ```bash
 # 双臂十四轴预览示例，按实际目标修改数组。
 TARGET_DEG=(0 0 0 0 0 0 0 0 0 0 0 0 0 0)
-python3 dual_arm_example/example_move_joint.py "$ROBOT_ID" --target-deg "${TARGET_DEG[@]}"
+python3 dual_arm_example/example_move_joint.py "$MODI_ROBOT_ID" --domain-id "$ROS_DOMAIN_ID" --target-deg "${TARGET_DEG[@]}"
 ```
 
 预览会打印各关节的实际角度和目标角度。确认目标和现场条件后加 `--execute` 发送。
@@ -56,6 +64,7 @@ python3 dual_arm_example/example_move_joint.py "$ROBOT_ID" --target-deg "${TARGE
 
 ## 底盘
 
+底盘沿用组播。请在新终端中加载 SDK 环境时省略机器人 ID，并按上文设置 `PYTHONPATH`。
 将 `CHASSIS_ID` 设为底盘 System 配置里的 `chassis_id`。三个示例依次读取模型、
 底盘状态和轮组反馈、电池状态。
 
