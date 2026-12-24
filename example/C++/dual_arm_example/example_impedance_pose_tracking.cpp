@@ -1,5 +1,5 @@
 // 双臂笛卡尔阻抗跟踪。先手动上电，Ctrl+C 退出后保持供电。
-// 用法：dual_arm_example_impedance_pose_tracking <robot_id> [domain_id]
+// 用法：dual_arm_example_impedance_pose_tracking <robot_id> <domain_id>
 
 #include <algorithm>
 #include <atomic>
@@ -11,6 +11,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -46,17 +47,33 @@ double SmoothStep(double t) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                 std::string_view(argv[1]) == "-h");
+  if (argc != 3 || help) {
+    (help ? std::cout : std::cerr)
+        << "用法 " << argv[0] << " <robot_id> <domain_id>\n";
+    return help ? 0 : 2;
+  }
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+          std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+      domain_id > 232) {
+    std::cerr
+        << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
+    return 2;
+  }
   std::signal(SIGINT, HandleSignal);
   std::signal(SIGTERM, HandleSignal);
   modi_sdk::RobotClient::Config config;
-  const std::string domain = argc == 3 ? argv[2] : "0";
-  const auto id = std::from_chars(domain.data(), domain.data() + domain.size(), config.domain_id);
-  if (argc < 2 || argc > 3 || !*argv[1] || *argv[1] == '-' ||
-      id.ec != std::errc{} || id.ptr != domain.data() + domain.size() || config.domain_id < 0) {
-    std::cerr << "用法 " << argv[0] << " <robot_id> [domain_id]\n";
-    return 2;
-  }
-  config.target_robot_id = argv[1];
+  config.target_robot_id = device_id;
+  config.domain_id = domain_id;
   auto client = std::make_shared<modi_sdk::RobotClient>(config);
   if (!client->Start()) {
     std::cerr << "RobotClient 启动失败\n";
@@ -128,11 +145,11 @@ int main(int argc, char* argv[]) {
   }
   if (!g_running) return 0;
 
-  // 2. 到位后只读一次双臂 xyzRPY，后续每一帧都相对这个中心计算。
-  const auto center = state->GetEndEffectorPoses();
+  // 2. 控制器已返回世界系 TCP 位姿，直接作为 ServoLine 的初始目标。
+  const auto tcp_center = state->GetEndEffectorPoses();
   if (!g_running) return 0;
-  if (center.size() != 2 || !Valid(center[0], 6) || !Valid(center[1], 6)) {
-    std::cerr << "双臂末端位姿无效\n";
+  if (tcp_center.size() != 2 || !Valid(tcp_center[0], 6) || !Valid(tcp_center[1], 6)) {
+    std::cerr << "双臂TCP 位姿无效\n";
     return 1;
   }
 
@@ -164,21 +181,21 @@ int main(int argc, char* argv[]) {
     ServoLineCommand command;
     command.period(period);
     command.target_poses().resize(2);
-    for (std::size_t i = 0; i < 2; ++i) command.target_poses()[i].data(center[i]);
+    for (std::size_t i = 0; i < 2; ++i) command.target_poses()[i].data(tcp_center[i]);
     std::atomic<int> publish_error{0};
     config.spin_frequency_hz = 1.0 / period;
     auto servo_client = std::make_shared<modi_sdk::RobotClient>(config);
     auto publish = [&, begin = Clock::time_point{}](modi_sdk::Publisher& pub) mutable {
       if (begin == Clock::time_point{}) begin = Clock::now();
-      // 0–1.5 s 沿世界 Y 外移 50 mm，1.75–3.25 s 绕末端自身 X 轴旋转 30°。
+      // 0–1.5 s 沿世界 Y 外移 50 mm，1.75–3.25 s 绕TCP 自身 X 轴旋转 30°。
       // 前两段结束后各保持 0.25 s，3.5–5 s 平移返回，5–6.5 s 姿态复原。
       const double t = std::fmod(std::chrono::duration<double>(Clock::now() - begin).count(), 6.5);
       const double dy = 0.05 * (SmoothStep(t) - SmoothStep(t - 3.5));
       const double roll = 30 * kDegToRad * (SmoothStep(t - 1.75) - SmoothStep(t - 5.0));
       for (std::size_t i = 0; i < 2; ++i) {
         auto& pose = command.target_poses()[i].data();
-        pose[1] = center[i][1] + (i == 0 ? dy : -dy);
-        pose[3] = center[i][3] + (i == 0 ? roll : -roll);
+        pose[1] = tcp_center[i][1] + (i == 0 ? dy : -dy);
+        pose[3] = tcp_center[i][3] + (i == 0 ? roll : -roll);
       }
       if (int code = pub.Mutable(kTopic, command)) publish_error.store(code);
     };

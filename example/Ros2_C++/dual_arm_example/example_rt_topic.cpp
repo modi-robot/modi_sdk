@@ -1,6 +1,7 @@
 /**
  * @file example_rt_topic.cpp
- * @brief 同时订阅七路反馈。显式选择执行时在原位和双臂首轴反向偏移之间切换。
+ * @brief 订阅七路反馈，默认在原位和双臂首轴反向偏移之间切换。
+ * @warning 默认会驱动双臂。使用 --read-only 或 --once 只读取反馈。
  */
 #include <algorithm>
 #include <array>
@@ -23,10 +24,19 @@ int main(int argc, char** argv) {
   using Clock = std::chrono::steady_clock;
   using namespace std::chrono_literals;
   try {
-    DualArmClient client(argc, argv, "modi_dual_arm_rt_topic", false);
-    const bool once = client.args() == std::vector<std::string>{"--once"};
-    if (!once && !client.args().empty())
-      throw std::invalid_argument("仅支持 --once 和 --execute");
+    DualArmClient client(argc, argv, "modi_dual_arm_rt_topic");
+    bool once = false;
+    bool read_only = false;
+    for (const auto& arg : client.args()) {
+      if (arg == "--once") {
+        once = true;
+        read_only = true;
+      } else if (arg == "--read-only") {
+        read_only = true;
+      } else {
+        throw std::invalid_argument("仅支持 --once 和 --read-only");
+      }
+    }
     auto node = client.node();
     const auto qos = rclcpp::SensorDataQoS().keep_last(1);
     msg::ControlModeArray modes;
@@ -78,7 +88,7 @@ int main(int argc, char** argv) {
           received[6] = true;
         });
     std::vector<double> seed;
-    if (client.execute()) {
+    if (!read_only) {
       client.RequireReady();
       seed = client
                  .Call<srv::GetActuatorJointPositions>(
@@ -103,10 +113,10 @@ int main(int argc, char** argv) {
                 << msg::to_yaml(positions, true) << '\n'
                 << msg::to_yaml(velocities, true) << '\n'
                 << msg::to_yaml(torques, true) << '\n'
-                << msg::to_yaml(poses, true) << '\n'
+                << "世界系 TCP (m, rad) " << msg::to_yaml(poses, true) << '\n'
                 << msg::to_yaml(wrenches, true) << "\n规划状态 "
                 << msg::to_yaml(planner, true) << std::endl;
-      if (client.execute()) {
+      if (!read_only) {
         if (planner.status < 0 || planner.error_code != 0)
           throw std::runtime_error("规划异常，停止切换目标");
         if (planner.status == 0 || planner.status == 2) {

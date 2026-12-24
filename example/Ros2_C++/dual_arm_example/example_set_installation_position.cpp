@@ -17,8 +17,7 @@
 
 int main(int argc, char** argv) {
   try {
-    DualArmClient client(argc, argv, "modi_dual_arm_installation_position",
-                         true);
+    DualArmClient client(argc, argv, "modi_dual_arm_installation_position");
     const bool once =
         client.args().size() == 1 && client.args().front() == "--once";
     if (!client.args().empty() && !once) {

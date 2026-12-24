@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
   constexpr int kPlanningFailed = -303003;
   constexpr auto kPeriod = 100ms;
   try {
-    DualArmClient client(argc, argv, "modi_follow_joint", true);
+    DualArmClient client(argc, argv, "modi_follow_joint");
     const bool once = client.args() == std::vector<std::string>{"--once"};
     if (!once && !client.args().empty())
       throw std::invalid_argument("仅支持可选参数 --once");

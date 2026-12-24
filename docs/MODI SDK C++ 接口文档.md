@@ -1,7 +1,18 @@
-# MODI SDK 接口文档
+# MODI SDK C++ 接口文档
 
 本文以表格形式说明 `modi_sdk` 的公开 C++ 接口。函数签名和默认值以
 `include/modi_sdk/` 下的头文件为准。
+
+## 目录
+
+| 章节 | 接口与主题 |
+|---|---|
+| [1. 通用约定](#1-通用约定) | 头文件、命名空间、返回值和单位 |
+| [2. 客户端 RobotClient](#2-robotclient) | [连接配置](#21-config) · [客户端接口](#22-客户端接口) · [实时回调](#23-实时回调辅助接口) |
+| [3. 机械臂 RobotApi](#3-robotapi) | [模型](#31-modelapi) · [状态](#32-stateapi) · [运动控制](#33-motionapi) · [力控](#34-forceapi) · [算法](#35-algoapi) · [设备管理](#36-managerapi) · [固件升级](#关节再生制动板和工具-io-板固件升级) · [数字 IO](#37-ioapi) · [工具板夹爪接口](#38-eefapi) |
+| [4. 底盘 ChassisApi](#4-chassisapi) | [模型](#41-chassismodelapi) · [状态](#42-chassisstateapi) · [电池查询](#421-电池分项查询) · [超声波雷达](#422-超声波雷达距离查询) · [运动控制](#43-chassismotionapi) · [设备管理与回充](#44-chassismanagerapi) · [建图与定位](#45-chassisslamapi) |
+| [5. 数据结构与数值含义](#5-数据结构与数值含义) | [规划状态](#51-plannerstatus) · [控制器类型](#52-controllertype) · [伺服状态](#53-servostate) · [充电状态](#531-chargingstate) · [故障码](#54-faultcode) · [警告码](#55-warningcode) · [系统状态机](#56-系统状态机) · [基础结构和数组顺序](#57-基础结构和数组顺序) · [电池数据](#58-电池分项数据) |
+| [6. 实时话题参考](#6-实时话题参考) | [消息结构](#61-消息数据结构) · [机器人订阅](#62-机器人实时订阅话题) · [机器人发布](#63-机器人实时发布话题) · [底盘订阅](#64-底盘实时订阅话题) · [使用注意事项](#65-使用注意事项) · [四方向融合安全状态](#66-四方向融合安全状态) |
 
 ## 1. 通用约定
 
@@ -16,27 +27,30 @@
 | 六维速度 | `[vx,vy,vz,wx,wy,wz]`，单位 m/s、rad/s |
 | 六维力 | `[fx,fy,fz,tx,ty,tz]`，单位 N/N·m |
 
+**机械臂 TCP 约定**
+
+末端状态、正解、逆解目标和笛卡尔运动都使用世界系下的工具中心点（TCP），按配置的末端顺序排列。
+未挂工具时 TCP 与法兰重合。位姿为 `[x, y, z, roll, pitch, yaw]`（m、rad），旋转顺序为 `Rz(yaw) Ry(pitch) Rx(roll)`。
+线速度和经典线加速度取 TCP 处的值，线量和角量均沿世界轴表示。原始力传感器数据仍按传感器的参考点和坐标系返回。
+
+位置伺服和笛卡尔阻抗可直接使用当前 TCP 位姿作为保持目标。工具偏移是法兰到 TCP 的相对变换，不能再次叠加到反馈上。
+切换工具或更新偏移后，请重新读取 TCP 位姿并核对已保存的目标。旧版使用法兰目标的程序需先将目标转换为世界系 TCP 位姿。
+
 ## 2. RobotClient
 
 ### 2.1 Config
 
-在已编译的工作空间根目录执行
-
-```bash
-source install/setup.bash robot_id
-```
-
-<sub>将 `robot_id` 换成控制器配置中的 `system.robot_id`，每个新终端执行一次。</sub>
-
-加载成功后，应用可读取 `MODI_ROBOT_ID` 和 `ROS_DOMAIN_ID` 并显式写入下面两个配置字段，参见[使用说明](MODI%20SDK%20使用说明.md#6-客户端配置与生命周期)。
+连接机械臂时，按[机械臂快速开发指南](机械臂快速开发指南.md#运行-c-示例)加载环境后，应用可读取
+`MODI_ROBOT_ID` 和 `ROS_DOMAIN_ID` 并写入下面两个配置字段。
+连接底盘时，请使用[底盘快速开发指南](底盘快速开发指南.md#获取底盘-id-和-dds-域号)中的底盘 ID 和 DDS 域号。
 
 | 字段 | 默认值 | 参数说明 |
 |---|---:|---|
-| `target_robot_id` | 空字符串 | 指定要连接的机器人 ID，对应 `system.robot_id`。 |
+| `target_robot_id` | 空字符串 | 机械臂填写 `system.robot_id`，底盘填写 `system.chassis_id`。 |
 | `domain_id` | `0` | DDS Domain ID，必须与 `modi_system` 一致。 |
 | `spin_frequency_hz` | `1000.0` | 实时话题线程频率，单位 Hz。 |
-| `spin_cpu_id` | `3` | 实时线程绑定的逻辑 CPU 编号。 |
-| `spin_priority` | `90` | 实时线程 `SCHED_FIFO` 优先级。 |
+| `spin_cpu_id` | `-1` | 实时线程绑定的逻辑 CPU 编号，负值表示不绑定。 |
+| `spin_priority` | `0` | 实时线程 `SCHED_FIFO` 优先级，非正值使用普通调度。 |
 | `logger` | `nullptr` | 外部 spdlog 日志器；为空时 SDK 创建默认日志器。 |
 
 ### 2.2 客户端接口
@@ -54,7 +68,7 @@ source install/setup.bash robot_id
 | `Stop()` | 无 | 无 | 停止客户端，可重复调用。 |
 | `Robot()` | 无 | `std::shared_ptr<RobotApi>` | 获取机器人功能门面。 |
 | `Chassis()` | 无 | `std::shared_ptr<ChassisApi>` | 获取底盘功能门面。 |
-| `Camera()` | 无 | `std::shared_ptr<CameraApi>` | 获取相机功能接口，详见[相机接口](相机接口.md)。 |
+| `Camera()` | 无 | `std::shared_ptr<CameraApi>` | 获取相机功能接口。 |
 
 `Parser::Value<MsgT>(topic_name)` 返回指定订阅话题的最新消息副本；名称无效、未注册
 或类型不匹配时返回 `MsgT{}`。`Publisher::Mutable<MsgT>(topic_name, value)` 成功返回
@@ -78,7 +92,7 @@ source install/setup.bash robot_id
 | `Algo()` | `std::shared_ptr<AlgoApi>` | 运动学、动力学和标定。 |
 | `Manager()` | `std::shared_ptr<ManagerApi>` | 电源、安全和故障管理。 |
 | `Io()` | `std::shared_ptr<IoApi>` | 数字 IO。 |
-| `Eef()` | `std::shared_ptr<EefApi>` | 工具板 EG2 夹爪。 |
+| `Eef()` | `std::shared_ptr<EefApi>` | [工具板 EG2 夹爪](#38-eefapi)。 |
 
 ### 3.1 ModelApi
 
@@ -98,8 +112,8 @@ source install/setup.bash robot_id
 | `GetArmNames()` | 无 | 机械臂模型名称；失败为空 | 按 `arm.groups[]` 配置顺序返回。 |
 | `AddToolModel(tool_name, ee_name, frame_xyzrpy, mass, com, inertia)` | 工具名、末端名、位姿、质量 kg、质心 m、惯量 | `0` 成功，负值失败 | 添加工具与负载模型。 |
 | `RemoveToolModel(tool_name)` | `tool_name`：工具名 | `0` 成功，负值失败 | 删除工具模型。 |
-| `GetTcpOffset(name, pose)` | `name`：工具/末端名；`pose`：输出位姿 | `0` 成功，负值失败 | 获取 TCP 偏移。 |
-| `GetPayload(name, mass, com, inertia)` | `name`：工具名；其余为输出 | `0` 成功，负值失败 | 获取负载参数。 |
+| `GetTcpOffset(end_effector_name, pose, tool_name="")` | 末端名称、输出位姿、可选工具名 | `0` 成功，负值失败 | 省略工具名时读取该末端挂载工具的 TCP 偏移。未挂载时返回零偏移。 |
+| `GetPayload(end_effector_name, mass, com, inertia, tool_name="")` | 末端名称、输出质量、质心和惯量、可选工具名 | `0` 成功，负值失败 | 省略工具名时读取该末端挂载的负载。未挂载时返回零负载。 |
 | `GetControlPeriod()` | 无 | 控制周期，单位 s；失败时非正值 | 获取系统控制周期。 |
 | `LoadCollisionPairs(path)` | `path`：碰撞对配置文件 | `0` 成功，负值失败 | 加载自碰撞检测对。 |
 | `RemoveAllCollisionPairs()` | 无 | `0` 成功，负值失败 | 清空碰撞检测对。 |
@@ -129,13 +143,13 @@ source install/setup.bash robot_id
 | `GetJointFaultCode()` | 无 | `FaultCode` 数组；失败为空 | 当前故障，每个故障码见 5.4 节。 |
 | `GetJointEmcyCode()` | 无 | `FaultCode` 数组；无事件为 `kNone` | 读取后消费 EMCY 事件，故障码见 5.4 节。 |
 | `GetJointWarningCode()` | 无 | `WarningCode` 数组；失败为空 | 每个警告码见 5.5 节。 |
-| `GetEndEffectorPoses()` | 无 | 每末端一个六维位姿；失败为空 | 单位 m/rad。 |
-| `GetEndEffectorTwists()` | 无 | 每末端一个六维速度；失败为空 | 单位 m/s、rad/s。 |
-| `GetEndEffectorAccels()` | 无 | 每末端一个六维加速度；失败为空 | 线/角加速度。 |
+| `GetEndEffectorPoses()` | 无 | 每末端一个六维位姿；失败为空 | 各 TCP 在世界系的 xyzRPY（m、rad）。 |
+| `GetEndEffectorTwists()` | 无 | 每末端一个六维速度；失败为空 | 各 TCP 在世界系的线速度和角速度（m/s、rad/s）。 |
+| `GetEndEffectorAccels()` | 无 | 每末端一个六维加速度；失败为空 | 各 TCP 在世界系的线加速度和角加速度（m/s²、rad/s²）。 |
 | `GetEndEffectorWrenchesData()` | 无 | 每末端一个六维力；失败为空 | 单位 N/N·m。 |
 | `GetComPose()` | 无 | 每机型的质心位姿；失败为空 | 外层顺序与配置一致。 |
 | `GetFbasePosition()` | 无 | 每机型的浮动基位姿；失败为空 | 外层顺序与配置一致。 |
-| `SelfCollisionsDetection()` | 无 | 碰撞名称对数组；无碰撞为空 | 每项为发生碰撞的两个对象名。 |
+| `SelfCollisionsDetection()` | 无 | 碰撞对象名称对数组 | 当前 WBC 不支持几何自碰撞查询，接口返回空数组并记录错误。空数组不能作为无碰撞的判据。 |
 
 ### 3.3 MotionApi
 
@@ -147,9 +161,9 @@ source install/setup.bash robot_id
 | `MoveSpline(waypoints, velocity, acceleration)` | 每行按末端顺序填写 world 位姿 xyzRPY（m、rad），单末端 6 个数，双末端 12 个数。等效路径速度上限 m/s、加速度上限 m/s²，均须为有限正数 | `0` 表示规划已接受，负值为错误码 | 各末端沿样条同步经过对应路点，点间可偏离折线。相邻重复行只处理一次，单个有效目标按直线规划。通过 `GetPlannerStatus()` 查询完成状态。 |
 | `MovePose(target_poses, velocity, acceleration, blocked=false)` | 每末端目标位姿；速度；加速度；是否阻塞 | `0` 成功，负值失败 | 笛卡尔点到点运动。 |
 | `MoveCircle(via1, via2, alpha, velocity, acceleration, blocked=false)` | 两组途经点；各末端圆弧角；速度；加速度；是否阻塞 | `0` 成功，负值失败 | 圆弧或整圆运动。 |
-| `SpeedLine(target_twists, acceleration=0.2)` | 每末端六维速度；加速度 | `0` 成功，负值失败 | 末端速度控制。 |
+| `SpeedLine(target_twists, acceleration=0.2)` | 每末端六维速度；加速度 | `0` 成功，负值失败 | 控制世界系 TCP 线速度和角速度。 |
 | `SpeedJoint(joint_velocities, acceleration=0.5)` | 关节速度；加速度 | `0` 成功，负值失败 | 关节速度控制。 |
-| `ServoLine(target_poses, period)` | 每末端目标位姿；周期 s | `0` 成功，负值失败 | 周期末端位姿控制。 |
+| `ServoLine(target_poses, period)` | 每末端目标位姿；周期 s | `0` 成功，负值失败 | 世界系 TCP 目标位姿和伺服周期（s），用于位置伺服或笛卡尔阻抗。 |
 | `ServoJoint(target_joints, period, target_velocity={}, target_acceleration={})` | 位置；周期 s；可选速度和加速度 | `0` 成功，负值失败 | 周期关节控制。 |
 | `StopMotion(acceleration=8.0)` | 停止减速度 | `0` 成功，负值失败 | 停止当前运动。 |
 | `GetPlannerStatus()` | 无 | `PlannerStatus` 整数值；失败 `-1` | 获取规划器状态。 |
@@ -188,22 +202,22 @@ source install/setup.bash robot_id
 
 | 接口 | 参数说明 | 返回值 | 说明 |
 |---|---|---|---|
-| `IkPosSolver(ref_q, target_poses, result_q, pos_err=0.001, ori_err=0.0873, iterations=100)` | 参考关节、目标位姿、输出关节、误差阈值、迭代次数 | `0` 成功，负值失败 | 位置级逆运动学。 |
-| `IkSolver(ref_q, ref_dq, target_poses, result_q, result_dq, result_ddq, ...)` | 参考状态、目标位姿、输出位置/速度/加速度及求解参数 | `0` 成功，负值失败 | 完整逆运动学。 |
-| `FkPosSolver(joint_positions, result_poses)` | 关节位置；输出末端位姿 | `0` 成功，负值失败 | 位置级正运动学。 |
-| `FkSolver(q, dq, ddq, poses, twists, accelerations)` | 关节状态；输出末端位姿、速度、加速度 | `0` 成功，负值失败 | 完整正运动学。 |
+| `SolveIkPos(ref_q, target_poses, options, result_q, psi_selected)` | 参考关节位置、目标位姿、求解参数、输出关节位置和臂角 | `0` 成功，负值失败 | 使用非奇异的参考姿态。双臂模型的臂角输出为空。 |
+| `SolveIk(ref_q, ref_dq, target_poses, options, result_q, result_dq, result_ddq, psi_selected)` | 参考关节位置和速度、目标位姿、求解参数及输出 | `0` 成功，负值失败 | 输出关节位置、速度、加速度和臂角。双臂模型的臂角输出为空。 |
+| `FkPosSolver(joint_positions, result_poses)` | 关节位置；输出末端位姿 | `0` 成功，负值失败 | 正解返回世界系 TCP 位姿。 |
+| `FkSolver(q, dq, ddq, poses, twists, accelerations)` | 关节状态；输出末端位姿、速度、加速度 | `0` 成功，负值失败 | 正解返回世界系 TCP 位姿、速度和加速度。 |
 | `IdSolver(q, dq, ddq, torques)` | 关节状态；输出力矩 | `0` 成功，负值失败 | 逆动力学。 |
 | `SetFrameTaskWeight(frame_name, task_type, position_weight, orientation_weight)` | 坐标系名、任务类型、位置/姿态权重 | `0` 成功，负值失败 | 设置坐标系任务权重。 |
-| `GetFrameTaskWeight(frame_name, task_type, position_weight, orientation_weight)` | 坐标系名；其余为输出 | `0` 成功，负值失败 | 获取坐标系任务权重。 |
+| `GetFrameTaskWeight(frame_name, task_type, position_weight, orientation_weight)` | 末端名称，其余为输出 | 当前 WBC 返回负值 | 当前求解器不支持坐标系任务权重查询。 |
 | `SetPostureJointWeight(joint_name, weight)` | 关节名、权重 | `0` 成功，负值失败 | 设置姿态关节权重。 |
-| `GetPostureJointWeight(joint_name)` | 关节名 | 权重；失败值由服务定义 | 获取姿态关节权重。 |
+| `GetPostureJointWeight(joint_name)` | 关节名 | 当前返回 `-1` | 当前求解器不支持姿态关节权重查询。 |
 | `SetKineticEnergyTaskWeight(weight)` | 权重 | `0` 成功，负值失败 | 设置动能任务权重。 |
-| `GetKineticEnergyTaskWeight()` | 无 | 权重；失败值由服务定义 | 获取动能任务权重。 |
+| `GetKineticEnergyTaskWeight()` | 无 | 当前返回 `-1` | 当前求解器不支持动能权重查询。 |
 | `SetComConstraintSquareSize(side_length)` | 正方形边长，单位 m | `0` 成功，负值失败 | 设置质心约束范围。 |
-| `GetComConstraintSquareSize()` | 无 | 边长；失败值由服务定义 | 获取质心约束范围。 |
+| `GetComConstraintSquareSize()` | 无 | 边长（m），约束未启用或查询失败返回 `-1` | 获取质心约束范围。 |
 | `MaskDof(joint_name)` | 关节名 | `0` 成功，负值失败 | 屏蔽自由度。 |
 | `UnmaskDof(joint_name)` | 关节名 | `0` 成功，负值失败 | 解除屏蔽。 |
-| `CalibrationPayload(sensor_in_flange, poses, sensor_datas, mass, com, inertia, offsets)` | 传感器安装位姿、采样位姿/数据；其余为输出 | `0` 成功，负值失败 | 标定质量、质心、惯量和力偏移。 |
+| `CalibrationPayload(sensor_in_flange, poses, sensor_datas, mass, com, inertia, offsets)` | 安装位姿及各样本均含 6 个有限数值，采样位姿与力传感器数据一一对应 | `0` 成功，负值失败 | 仅计算负载参数和力偏移，不写入工具模型。 |
 
 ### 3.6 ManagerApi
 
@@ -226,15 +240,23 @@ source install/setup.bash robot_id
 
 | 接口 | 参数说明 | 返回值 |
 |---|---|---|
-| `StartJointFirmwareUpgrade(joint_name, firmware, job_id)` | 关节名、完整关节固件字节，输出任务号。 | `0` 已受理，失败时任务号为 0。 |
-| `StartBoardFirmwareUpgrade(arm_name, board_type, firmware, job_id)` | `GetArmNames()` 返回的机械臂名称、板卡类型、完整板卡固件字节，输出任务号。 | `0` 已受理，失败时任务号为 0。 |
-| `GetJointFirmwareUpgradeStatus(job_id, status, operation_error_code)` | 关节与板卡共用此接口，按任务号读状态和任务错误码。 | `0` 查询成功，负值表示查询失败。 |
+| `StartJointFirmwareUpgrade(joint_name, firmware, job_id, message)` | 关节名、完整关节固件字节，输出任务号和受理或拒绝说明。 | `0` 已受理，失败时任务号为 0。 |
+| `StartBoardFirmwareUpgrade(arm_name, board_type, firmware, job_id, message)` | `GetArmNames()` 返回的机械臂名称、板卡类型、完整板卡固件字节，输出任务号和受理或拒绝说明。 | `0` 已受理，失败时任务号为 0。 |
+| `GetJointFirmwareUpgradeStatus(job_id, status, operation_error_code, message)` | 关节与板卡共用此接口，按任务号读状态、任务错误码和结果说明。 | `0` 查询成功，负值表示查询失败。 |
+
+三个 C++ 接口都要求传入 `std::string& message` 作为最后一个输出参数。每次调用会覆盖原有内容，参数无效或未收到有效应答时会清空。使用旧签名的程序需要补传该参数并重新编译。
 
 板卡类型沿用 CanEvo 模块编号。传 `2` 升级指定机械臂的再生制动板（镜像型号 `MD_BASE_V1`），传 `3` 升级该臂的工具 IO 板（`MD_TOOL_V1`）。请使用对应设备的完整 `.bin` 文件，保留 128 字节 MODI 文件头，文件总大小不超过 512 KiB。目标版本从镜像头读取。SDK 会检查板卡类型与镜像型号是否一致，修改文件名不会改变镜像型号。
 
-受理后用任务号查询，状态为 `1` 已排队、`2` 正在传输、`3` 正在验证、`4` 成功或 `5` 失败。只有状态为 `4` 才表示升级成功。若状态为 `5`，查看 `operation_error_code`。
+受理后用任务号查询，状态为 `1` 已排队、`2` 正在传输、`3` 正在验证、`4` 成功或 `5` 失败。只有状态为 `4` 才表示升级成功。若状态为 `5`，查看 `operation_error_code` 和 `message` 了解失败原因。
 
-Python 对应接口为 `ret, job_id = manager.start_board_firmware_upgrade(arm_name, board_type, list(image_bytes))` 和 `ret, status, error = manager.get_joint_firmware_upgrade_status(job_id)`。
+Python 调用的输入参数保持不变。返回元组末尾增加了 `message`，请按下表解包。
+
+| 调用 | 返回值 |
+|---|---|
+| `manager.start_joint_firmware_upgrade(joint_name, list(image_bytes))` | `ret, job_id, message` |
+| `manager.start_board_firmware_upgrade(arm_name, board_type, list(image_bytes))` | `ret, job_id, message` |
+| `manager.get_joint_firmware_upgrade_status(job_id)` | `ret, status, operation_error_code, message` |
 
 ### 3.7 IoApi
 
@@ -247,204 +269,185 @@ Python 对应接口为 `ret, job_id = manager.start_board_firmware_upgrade(arm_n
 
 ### 3.8 EefApi
 
-通过机械臂工具板 RS485 连接的 EG2 夹爪，使用同一个 `EefApi` 下的
-`GetToolGripper*`、`SetToolGripper*` 和 `ClearToolGripperFault` 接口。
-这些接口按机械臂名称定位，每臂使用第一块工具板、夹爪地址 1，具体参数、反馈结构和命令行示例见
-[工具板夹爪接口](工具板夹爪接口.md)。
+通过 `client.Robot()->Eef()` 查询和控制工具板上的 EG2 夹爪。`arm_name` 使用 `ModelApi::GetArmNames()` 返回的机械臂名称。
+
+| 接口 | 参数说明 | 返回值 | 说明 |
+|---|---|---|---|
+| `GetToolGripperOpening(arm_name, opening)` | `std::uint16_t&` 输出开度 | `0` 成功，非零失败 | 读取实际开度，标称范围 0～1000，除以 10 得到百分比。 |
+| `GetToolGripperTemperature(arm_name, temperature_c)` | `std::int16_t&` 输出温度 | `0` 成功，非零失败 | 读取驱动器温度，单位 ℃。 |
+| `GetToolGripperFaultCode(arm_name, fault_code)` | `std::uint16_t&` 输出故障位图 | `0` 成功，非零失败 | 读取故障位图，`fault_code` 为 0 表示无故障。 |
+| `GetToolGripperStatus(arm_name, status)` | `ToolGripperStatus&` 输出状态 | `0` 成功，非零失败 | 读取夹爪运行状态。 |
+| `SetToolGripperPosition(arm_name, opening)` | 目标开度 1～100% | `0` 已受理，非零失败 | 沿用当前速度和力度，仅保留最新目标。 |
+| `SetToolGripperPositionWithParameters(arm_name, opening, force, speed, continuous)` | 开度 1～100%、力度原始值 100～1000、速度 1～100%、夹取模式 | `0` 已受理，非零失败 | 同时设置开度、力度、速度和夹取模式。仅支持 CanEvo。 |
+| `SetToolGripperForceAndSpeed(arm_name, force, speed)` | 力度原始值 100～1000、速度 1～100% | `0` 已受理，非零失败 | 设置开度模式下的力度和速度，不触发开合。 |
+| `SetToolGripperCatch(arm_name, speed, force, continuous = false)` | 速度 1～100%、夹持力阈值 50～1000 gf、夹取模式 | `0` 已受理，非零失败 | 按指定速度和夹持力阈值夹取。 |
+| `SetToolGripperRelease(arm_name, speed)` | 速度 1～100% | `0` 已受理，非零失败 | 张开至最大开口。 |
+| `SetToolGripperStop(arm_name, stop = true)` | `stop` 仅支持 `true` | `0` 已受理，非零失败 | 优先停止夹爪，取消尚未发送的开度目标。 |
+| `ClearToolGripperFault(arm_name)` | 机械臂名称 | `0` 已受理，非零失败 | 清除可恢复故障。过温故障在降温后自动恢复。 |
+
+查询失败时输出参数保持原值。尚无反馈或反馈超过 500 ms 时返回 `-402010`。
+开度和速度指令使用整数百分比。`continuous` 为 `false` 时夹取一次，为 `true` 时持续夹取。
+
+设置开度、夹取和松开要求安全状态为 `Normal`、机器人状态为 `Running`。写入后需通过状态反馈确认执行结果。
+关节急停和清故障不会自动停止夹爪或清除夹爪故障，须分别调用 `SetToolGripperStop` 和 `ClearToolGripperFault`。
 
 ## 4. ChassisApi
+
+| 获取方法 | 返回值 | 功能 |
+|---|---|---|
+| `Model()` | `std::shared_ptr<ChassisModelApi>` | [底盘型号、轮组和运动限制](#41-chassismodelapi)。 |
+| `State()` | `std::shared_ptr<ChassisStateApi>` | [关节、定位、导航、电池和传感器状态](#42-chassisstateapi)。 |
+| `Motion()` | `std::shared_ptr<ChassisMotionApi>` | [速度控制、地图导航和停车](#43-chassismotionapi)。 |
+| `Manager()` | `std::shared_ptr<ChassisManagerApi>` | [电源、安全、通信标识和自动回充](#44-chassismanagerapi)。 |
+| `Slam()` | `std::shared_ptr<ChassisSlamApi>` | [建图、定位、地图编辑和充电桩位](#45-chassisslamapi)。 |
 
 ### 4.1 ChassisModelApi
 
 | 接口 | 参数说明 | 返回值 | 说明 |
 |---|---|---|---|
-| `GetSteeringJointNames()` | 无 | 转向关节名；失败为空 | 与转向状态顺序一致。 |
-| `GetWheelJointNames()` | 无 | 轮关节名；失败为空 | 与轮速状态顺序一致。 |
-| `GetWheelRadius()` | 无 | 轮半径 m；失败时非正值 | 获取车轮半径。 |
-| `GetControlPeriod()` | 无 | 控制周期 s；失败时非正值 | 获取底盘控制周期。 |
-| `GetMaxBaseLinearSpeed()` | 无 | 最大线速度 m/s | 获取线速度限制。 |
-| `GetMaxBaseAngularSpeed()` | 无 | 最大角速度 rad/s | 获取角速度限制。 |
-| `SetMaxBaseLinearSpeed(speed)` | 最大线速度 m/s | `0` 成功，负值失败 | 设置线速度限制。 |
+| `GetChassisName(chassis_name)` | `std::string&` 输出型号 | `0` 成功，非零失败 | 读取当前底盘型号。通信标识由 `GetChassisId` 查询。 |
+| `GetSteeringJointNames(names)` | `std::vector<std::string>&` 输出名称 | `0` 成功，非零失败 | 读取转向关节名。无转向关节时为空。 |
+| `GetWheelJointNames(names)` | `std::vector<std::string>&` 输出名称 | `0` 成功，非零失败 | 按模型配置顺序读取驱动轮关节名。 |
+| `GetWheelCount(wheel_count)` | `int&` 输出轮组数量 | `0` 成功，非零失败 | 读取轮组数量，与轮心安装位置的条目数一致。 |
+| `GetSteeringPositionLimits(limits)` | `std::vector<std::pair<double, double>>&` 输出限位 | `0` 成功，非零失败 | 按转向关节顺序返回下限和上限，单位 rad。 |
+| `GetWheelMountPoses(poses)` | `std::vector<std::vector<double>>&` 输出轮心位置 | `0` 成功，非零失败 | 按驱动轮顺序返回 `base_link` 坐标系中的 `[x, y, z]`，单位 m。 |
+| `GetWheelRadius(wheel_radius)` | `double&` 输出半径 | `0` 成功，非零失败 | 读取驱动轮半径，单位 m。 |
+| `GetControlPeriod(control_period)` | `double&` 输出周期 | `0` 成功，非零失败 | 读取底盘控制周期，单位 s。 |
+| `GetFirmwareVersions(wheel_protocol_versions, wheel_firmware_versions, wheel_hardware_versions, steering_protocol_versions, steering_firmware_versions, steering_hardware_versions)` | 六个 `std::vector<std::string>&` 输出版本号 | `0` 成功，非零失败 | 先返回轮毂，再返回转向关节的协议、固件和硬件版本。设备不支持的版本数组可为空。 |
+| `GetMaxBaseLinearSpeed(speed)` | `double&` 输出速度 | `0` 成功，非零失败 | 读取最大线速度，单位 m/s。 |
+| `GetMaxBaseAngularSpeed(speed)` | `double&` 输出速度 | `0` 成功，非零失败 | 读取最大角速度，单位 rad/s。 |
+| `GetMaxBaseLinearAccel(accel)` | `double&` 输出加速度 | `0` 成功，非零失败 | 读取最大线加速度，单位 m/s²。 |
+| `GetMaxBaseAngularAccel(accel)` | `double&` 输出加速度 | `0` 成功，非零失败 | 读取最大角加速度，单位 rad/s²。 |
+| `SetMaxBaseLinearSpeed(speed)` | 最大线速度，单位 m/s | `0` 成功，非零失败 | 设置运行时线速度上限。 |
+| `SetMaxBaseAngularSpeed(speed)` | 最大角速度，单位 rad/s | `0` 成功，非零失败 | 设置运行时角速度上限。 |
+| `SetMaxBaseLinearAccel(accel)` | 最大线加速度，单位 m/s² | `0` 成功，非零失败 | 设置运行时线加速度上限。 |
+| `SetMaxBaseAngularAccel(accel)` | 最大角加速度，单位 rad/s² | `0` 成功，非零失败 | 设置运行时角加速度上限。 |
 
 ### 4.2 ChassisStateApi
 
+查询成功后读取输出参数。除机械摇杆状态外，查询失败时保留输出原值。轮关节与转向关节合并返回时，轮关节在前。
+
 | 接口 | 参数说明 | 返回值 | 说明 |
 |---|---|---|---|
-| `GetSteeringPositions()` | 无 | 转向位置 rad；失败为空 | 顺序与转向关节名一致。 |
-| `GetWheelSpeeds()` | 无 | 轮速 rad/s；失败为空 | 顺序与轮关节名一致。 |
-| `GetWheelPositions()` | 无 | 轮毂角度 rad；失败或后端不支持时为空 | 顺序与轮关节名一致，保留驱动上报原值，不做单圈归一化。 |
-| `GetBaseVelocity()` | 无 | `ChassisBaseVelocity` | 包含 `linear_x/y`、`angular_z`。 |
-| `GetBasePose()` | 无 | `ChassisBasePose` | 使用前检查 `valid`。 |
-| `GetMechanicalJoystickState(MechanicalJoystickState& state)` | 输出控制板连接、机械接管、回中、档位、归一化轴、故障字和样本年龄 | `0` 成功，失败清空输出并返回错误码 | 只读查询；档位为0待机、1手动、2自动、3冲突；年龄单位ms，无数据为-1。 |
-| `GetBatteryCurrents()` | 无 | `std::vector<double>`；失败为空 | 电流（A），顺序见 5.9 节。 |
-| `GetBatteryVoltages()` | 无 | `std::vector<double>`；失败为空 | 电压（V），顺序见 5.9 节。 |
-| `GetBatterySoc()` | 无 | `std::vector<double>`；失败为空 | 相对 SOC（%），顺序见 5.9 节。 |
-| `GetBatteryTemperatures()` | 无 | `std::vector<double>`；失败为空 | 温度（℃），顺序见 5.9 节。 |
-| `HasBattery()` | 无 | `std::vector<bool>`；失败为空 | 该舱是否装有电池，`true`=有电池。 |
-| `GetBatteryChargingStates()` | 无 | `std::vector<ChargingState>`；失败为空 | `kNotConnected`/`kConnected`/`kCharging`/`kFullyCharged`；无电池时为 `kNotConnected`。 |
-| `GetBatteryErrorBits()` | 无 | `std::vector<std::uint32_t>`；失败为空 | 错误位图（uint32），顺序见 5.9 节。 |
-| `GetBatteryWarningBits()` | 无 | `std::vector<std::uint32_t>`；失败为空 | 警告位图（uint32），顺序见 5.9 节。 |
-| `GetUltrasonicRadarData()` | 无 | `UltrasonicRadarData` | 地址 1 到 8 的最新距离（m）；无有效距离或查询失败为 `-1.0`。 |
-| `GetDirectionalSafetyStatus(status)` | 无 | `std::array<SafetyStatus, 4>` | 固定前、右、后、左的融合安全等级；失败保持输出原值。 |
-| `GetServoState()` | 无 | `ServoState` 数组；失败为空 | 轮关节在前、转向关节在后；数值见 5.3 节。 |
-| `GetJointFaultCode()` | 无 | `FaultCode` 数组；失败为空 | 当前故障，数值见 5.4 节。 |
-| `GetJointEmcyCode()` | 无 | `FaultCode` 数组；无事件为 `kNone` | 读取后消费事件，数值见 5.4 节。 |
-| `GetJointWarningCode()` | 无 | `WarningCode` 数组；失败为空 | 当前警告，数值见 5.5 节。 |
+| `GetSteeringPositions(positions)` | `std::vector<double>&` 输出舵角 | `0` 成功，非零失败 | 按转向关节顺序返回实际舵角，单位 rad。 |
+| `GetWheelPositions(positions)` | `std::vector<double>&` 输出轮角 | `0` 成功，非零失败 | 按驱动轮顺序返回累计轮角，单位 rad。 |
+| `GetWheelSpeeds(speeds)` | `std::vector<double>&` 输出轮速 | `0` 成功，非零失败 | 按驱动轮顺序返回角速度，单位 rad/s。 |
+| `GetBaseVelocity(velocity)` | `ChassisBaseVelocity&` 输出速度 | `0` 成功，非零失败 | 读取车体坐标系下的线速度（m/s）和偏航角速度（rad/s）。 |
+| `GetBasePose(pose)` | `ChassisBasePose&` 输出位姿 | `0` 成功，非零失败 | 读取地图坐标系下的位姿。仅在 `pose.valid` 为 `true` 时使用。 |
+| `GetNavigationStatus(status)` | `ChassisNavigationStatus&` 输出导航状态 | `0` 成功，非零失败 | 任务状态包括 `kIdle`、`kRunning`、`kFinished`、`kError` 和 `kUnknown`。 |
+| `GetGlobalPath(path)` | `Path2D&` 输出全局路径 | `0` 成功，非零失败 | 读取地图坐标系下的全局路径。 |
+| `GetLocalPath(path)` | `Path2D&` 输出局部路径 | `0` 成功，非零失败 | 最多返回 128 个位姿，无有效路径时为空。 |
+| `GetMechanicalJoystickState(state)` | `MechanicalJoystickState&` 输出摇杆状态 | `0` 成功，非零失败 | 读取连接、接管、回中、档位、轴值和故障信息。失败时清空状态。 |
+| `GetDirectionalSafetyStatus(status)` | `std::array<SafetyStatus, 4>&` 输出安全等级 | `0` 成功，非零失败 | 按前、右、后、左顺序返回[融合安全状态](#66-四方向融合安全状态)。 |
+| `GetJointsCurrents(currents)` | `std::vector<double>&` 输出电流 | `0` 成功，非零失败 | 读取各关节电流，单位以设备上报为准。 |
+| `GetJointsVoltages(voltages)` | `std::vector<double>&` 输出电压 | `0` 成功，非零失败 | 读取各关节电压，单位以设备上报为准。 |
+| `GetJointsTemperatures(temperatures)` | `std::vector<double>&` 输出温度 | `0` 成功，非零失败 | 读取各关节温度，单位以设备上报为准。 |
+| `GetServoState(states)` | `std::vector<ServoState>&` 输出伺服状态 | `0` 成功，非零失败 | 读取各关节的[伺服状态](#53-servostate)。 |
+| `GetJointFaultCode(fault_codes)` | `std::vector<FaultCode>&` 输出故障码 | `0` 成功，非零失败 | 按设备上报顺序返回当前[故障码](#54-faultcode)。 |
+| `GetJointEmcyCode(emcy_codes)` | `std::vector<FaultCode>&` 输出紧急报文码 | `0` 成功，非零失败 | 读取后消费事件，无事件时为 `kNone`。超时后重试可能无法读到同一事件。 |
+| `GetJointWarningCode(warning_codes)` | `std::vector<WarningCode>&` 输出警告码 | `0` 成功，非零失败 | 按设备上报顺序返回当前[警告码](#55-warningcode)。 |
 
 #### 4.2.1 电池分项查询
 
-各接口只读取最新缓存，不发送 CAN 查询或充电控制。
-数组顺序统一为服务端电池舱 `battery.id`；例如 `[1]` 时返回数组第 0 项代表舱 2。
-未收到报文时返回默认 `0`；单块电池舱超过 8 秒未收到有效 CAN 报文时，
-该舱全部电池分项返回零值，表示电池舱断联或未插入。
-服务调用失败返回空数组，服务端没有电池 HAL 时返回 `-113002`，SDK 沿用通用服务错误日志。
-不同分项查询独立执行，不保证各项对应同一接收时刻。
+电池数组按 `battery.id` 的舱位顺序排列。各分项独立读取，数据有效性见[电池分项数据](#58-电池分项数据)。
 
-```cpp
-modi_sdk::RobotClient client;
-if (!client.Start()) return 1;
-auto state = client.Chassis()->State();
-const auto currents = state->GetBatteryCurrents();
-const auto voltages = state->GetBatteryVoltages();
-const auto soc = state->GetBatterySoc();
-const auto temperatures = state->GetBatteryTemperatures();
-client.Stop();
-```
-
-存在 `battery` 配置块即创建并初始化电池 HAL；删除整个配置块即不启用。
-`modi_chassis_1` 配置了电池模块。
-无需 `enabled` 开关，也没有电池 `timeout_ms` 参数。
-
-```yaml
-battery:
-  type: "jdbmscan"
-  bus: "can1"
-  id: [0, 1]
-```
-
-| 参数（均必填） | 当前参数文件值 | 作用 |
-| --- | --- | --- |
-| `type` | `"jdbmscan"` | 选择实现《JKJQ整车&充电CAN协议》电池读取的后端 |
-| `bus` | `"can1"` | 电池 SocketCAN 接口，与 `chassis.bus` 独立；驱动不设置波特率 |
-| `id` | `[0, 1]` | 返回的电池舱及数组顺序；0 为舱 1，1 为舱 2，非空且不能重复 |
-
-DDS 发布间隔固定为 1000 ms，话题约 1 Hz 发布，不提供 YAML 参数。
-协议状态 1 为 300 ms，状态 2 和错误/警告为 1000 ms；重复发布缓存不会增加测量次数。
-
-电池 `type`、`bus`、`id` 三个参数必须在 YAML 中提供；缺项、`battery: {}` 或非法值会报错。
-电池改接 `can0` 时只修改 `battery.bus`；
-机械臂或底盘关节使用各自的 `bus`。配置在启动时读取，修改后需重启服务端。
-运行时从所选 `modi_description` 安装目录加载机型 YAML，修改源码模板后需更新安装资源。
-
-在 SDK 解压根目录运行已编译的读取示例 `./build/example/chassis_example_battery_state chassis_001`。
-首个参数为设备端 `system.chassis_id`，请将 `chassis_001` 换成实际值；示例 DDS Domain ID 默认使用 `0`。
+| 接口 | 参数说明 | 返回值 | 说明 |
+|---|---|---|---|
+| `HasBattery(present)` | `std::vector<bool>&` 输出在位状态 | `0` 成功，非零失败 | 无电池或数据超时时为 `false`。 |
+| `GetBatteryCurrents(currents)` | `std::vector<double>&` 输出电流 | `0` 成功，非零失败 | 读取各舱电流，单位 A。 |
+| `GetBatteryVoltages(voltages)` | `std::vector<double>&` 输出电压 | `0` 成功，非零失败 | 读取各舱电压，单位 V。 |
+| `GetBatterySoc(soc)` | `std::vector<double>&` 输出剩余电量 | `0` 成功，非零失败 | 读取各舱相对 SOC，单位 %。 |
+| `GetBatteryTemperatures(temperatures)` | `std::vector<double>&` 输出温度 | `0` 成功，非零失败 | 读取各舱温度，单位 ℃。 |
+| `GetBatteryChargingStates(states)` | `std::vector<ChargingState>&` 输出充电状态 | `0` 成功，非零失败 | 读取各舱[充电状态](#531-chargingstate)。无电池时为 `kNotConnected`。 |
+| `GetBatteryErrorBits(error_bits)` | `std::vector<std::uint32_t>&` 输出故障位图 | `0` 成功，非零失败 | 读取各舱的电池故障位。 |
+| `GetBatteryWarningBits(warning_bits)` | `std::vector<std::uint32_t>&` 输出警告位图 | `0` 成功，非零失败 | 读取各舱的电池警告位。 |
+| `GetChargerFaultCode(fault_code)` | `std::optional<std::uint8_t>&` 输出充电器故障码 | `0` 成功，非零失败 | 无有效数据时为空，值为 `0` 表示充电器无故障。 |
 
 #### 4.2.2 超声波雷达距离查询
 
-通过 `client.Chassis()->State()->GetUltrasonicRadarData()` 查询八路最新距离，
-调用方式与其他 `ChassisStateApi::Get...()` 接口一致。SDK 内部通过
-`/Chassis/State/GetUltrasonicRadarData` 服务读取服务端 HAL 最新缓存，应用层
-不需要注册话题、回调或使用生成消息类型。
-
-HAL 使用独立线程逐路发送 Modbus 请求，每路完整回复或超时后等待至少 5 ms
-总线静默，再查询下一路。某一路处理完成后立即更新对应缓存，不等待其余地址，
-因此 `distance_1()` 到 `distance_8()` 始终是地址 1 到 8 的最新米制距离；
-无有效距离时为 `-1.0`。量程由服务端机型配置的 `range_m` 决定，支持 `0.5`、
-`1.5`、`2.5`、`3.5`、`5.0 m`。服务查询只复制 HAL 的八路原子缓存，不访问串口，
-也不等待当前轮询完成。`UltrasonicRadarData` 提供 `distance_1` 到
-`distance_8` 八个 `double` 成员；查询失败时返回的八路距离均为 `-1.0`。
-
-完整调用示例：`example/chassis_example/example_ultrasonic_radar.cpp`。
-在 SDK 解压根目录运行已编译的示例 `./build/example/chassis_example_ultrasonic_radar chassis_001`。
+| 接口 | 参数说明 | 返回值 | 说明 |
+|---|---|---|---|
+| `GetUltrasonicRadarData(data)` | `UltrasonicRadarData&` 输出八路距离 | `0` 成功，非零失败 | `distance_1` 至 `distance_8` 对应地址 1～8，单位 m。无有效距离时为 `-1.0`。 |
 
 ### 4.3 ChassisMotionApi
 
+`vx` 和 `vy` 分别为车体前向和左向速度，单位 m/s。`wz` 为绕车体 Z 轴的角速度，单位 rad/s。
+地图导航要求定位有效。路径不能为空，循环导航至少需要两个目标点。任务进度通过 `GetNavigationStatus` 查询。
+
 | 接口 | 参数说明 | 返回值 | 说明 |
 |---|---|---|---|
-| `SpeedTranslate(vx, vy)` | x/y 平移速度，m/s | `0` 成功，负值失败 | 底盘平移。 |
-| `TraverseInMap(rectangle)` | 按边顺序的矩形四角或首尾闭合五点，地图系m/rad | `0` 成功，失败返回SDK或服务端错误码 | 请求现有System遍历服务，不在SDK规划路线；规划受理预算35秒。 |
-| `SpeedRotate(vx, vz)` | 前向速度 m/s、角速度 rad/s | `0` 成功，负值失败 | 前进并旋转。 |
-| `MoveBase(x, y, yaw, linear_x, linear_y, angular_z)` | 目标位姿及三个速度约束 | `0` 成功，负值失败 | 二维位姿运动。 |
-| `StopMotion(acceleration=0.5)` | 停止加速度 | `0` 成功，负值失败 | 停止底盘。 |
+| `SetTranslationVelocity(vx, vy)` | 前向、左向速度 | `0` 成功，非零失败 | 控制底盘平移，角速度为零。 |
+| `SetAckermannVelocity(vx, wz)` | 前向速度、偏航角速度 | `0` 成功，非零失败 | 控制底盘前进和转向，横向速度为零。 |
+| `SetHolonomicVelocity(vx, vy, wz)` | 前向、左向速度和偏航角速度 | `0` 成功，非零失败 | 控制底盘全向运动。 |
+| `MoveTranslateInMap(target_pose)` | 地图系目标 `ChassisBasePose` | `0` 已受理，非零失败 | 保持起始朝向平移，忽略目标偏航角。 |
+| `MoveTranslateInMap(target_path, loop_navigation = false)` | `Path2D` 目标序列、是否循环 | `0` 已受理，非零失败 | 保持起始朝向依次平移至各目标点。 |
+| `MoveAckermannInMap(target_pose)` | 地图系目标 `ChassisBasePose` | `0` 已受理，非零失败 | 以阿克曼运动方式导航至目标位姿。 |
+| `MoveAckermannInMap(target_path, loop_navigation = false)` | `Path2D` 目标序列、是否循环 | `0` 已受理，非零失败 | 按顺序执行阿克曼导航，保留各点朝向。 |
+| `MoveHolonomicInMap(target_pose)` | 地图系目标 `ChassisBasePose` | `0` 已受理，非零失败 | 以全向运动方式导航至目标位姿。 |
+| `MoveHolonomicInMap(target_path, loop_navigation = false)` | `Path2D` 目标序列、是否循环 | `0` 已受理，非零失败 | 按顺序执行全向导航，保留各点朝向。 |
+| `TraverseInMap(rectangle)` | `Path2D`，按边排列的四个角点或首尾闭合的五个点 | `0` 已受理，非零失败 | 由控制器规划并遍历矩形区域。角点定义区域边界。 |
+| `SetNavigationSpeedScale(scale)` | 比例 0.01～1.0 | `0` 成功，非零失败 | 调整导航线速度和偏航角速度上限。自动任务执行期间不可调整，不影响直接速度控制。 |
+| `StopMotion(deceleration = 0.5)` | 有限正数，单位 m/s² | `0` 成功，非零失败 | 取消当前运动并停车。对接进行中时取消对接。 |
 
 ### 4.4 ChassisManagerApi
 
-回充方法仍通过 `client.Chassis()->Manager()` 调用，内部只访问
-`/Chassis/Motion/StartDocking`、`/Chassis/Motion/CancelDocking` 和
-`/Chassis/Motion/GetDockingState` 三条 DDS 服务路径。
+| 接口 | 参数说明 | 返回值 | 说明 |
+|---|---|---|---|
+| `PowerOn()` / `PowerOff()` | 无 | `0` 成功，非零失败 | 底盘上电或下电。 |
+| `ClearFaults()` | 无 | `0` 成功，非零失败 | 清除可恢复故障。 |
+| `Estop(trigger)` | `true` 触发，`false` 请求清除 | `0` 成功，非零失败 | 控制底盘急停。 |
+| `GetSafetyState(state)` | `SafetyState&` 输出安全状态 | `0` 成功，非零失败 | 读取底盘安全状态。 |
+| `GetChassisState(state)` | `ChassisFsmState&` 输出电源状态 | `0` 成功，非零失败 | 读取底盘上下电状态。实际速度由 `GetBaseVelocity` 查询。 |
+| `GetDomainId(domain_id)` | `int&` 输出域号 | `0` 成功，非零失败 | 读取保存的 DDS 域号，重启前可能与当前通信域不同。 |
+| `SetDomainId(domain_id)` | DDS 域号 0～232 | `0` 成功，非零失败 | 保存新域号，重启底盘节点和 SDK 后生效。 |
+| `GetChassisId(chassis_id)` | `std::string&` 输出底盘 ID | `0` 成功，非零失败 | 读取通信标识，空字符串表示未使用标识前缀。 |
+| `SetChassisId(chassis_id)` | 底盘 ID 字符串 | `0` 成功，非零失败 | 保存通信标识，重启后生效。传入空字符串关闭标识前缀。 |
+| `SetSafetyParameters(danger_m, warning_m, reduction_percent)` | 0 ≤ 危险距离 ≤ 警告距离（m），降速比例 0～100% | `0` 成功，非零失败 | 参数须为有限值。导航、任务收尾或回充期间无法更改。重启后恢复配置值。 |
+| `GetSafetyParameters(danger_m, warning_m, reduction_percent)` | 三个 `double&` 输出距离和降速比例 | `0` 成功，非零失败 | 读取危险距离、警告距离和警告区降速百分比。 |
+| `SetSafetyStopEnabled(enabled)` | `true` 启用，`false` 关闭 | `0` 成功，非零失败 | 设置自动安全停车开关，不改变手动急停状态。 |
+| `GetSafetyStopEnabled(enabled)` | `bool&` 输出开关状态 | `0` 成功，非零失败 | 读取自动安全停车开关。 |
+| `StartDocking()` | 无 | `0` 已受理，非零失败 | 启动回充。充电器已连接时停稳后直接充电，否则需有效定位和充电桩位。 |
+| `CancelDocking()` | 无 | `0` 已受理，非零失败 | 请求停止回充运动和充电，保留定位。`active` 变为 `false` 后会话结束。 |
+| `GetDockingState(state)` | `ChassisDockingState&` 输出回充状态 | `0` 成功，非零失败 | 读取会话状态。查询成功后仍需检查 `state.task_error_code`。 |
 
-回充会话控制：
+| `ChassisDockingState` 字段 | 含义 |
+|---|---|
+| `state` / `message` | 当前回充阶段及说明。 |
+| `active` | 回桩、充电、满电待机及关闭确认期间为 `true`，会话结束后为 `false`。 |
+| `charged_once` | 本次会话是否已充满过。 |
+| `charging_enabled` | 是否已允许本轮充电。实际电流由 `GetBatteryCurrents` 查询。 |
+| `recharge_soc_threshold` | 满电待机后重新充电的 SOC 阈值，单位 %。 |
+| `task_error_code` | 回充任务错误码，独立于查询接口的返回码。 |
+| `target_distance_m` / `travelled_distance_m` | 精对接目标距离和已行进距离，单位 m。 |
+| `safety_override_active` | 回充期间是否使用临时安全距离设置。 |
 
-```cpp
-auto manager = client.Chassis()->Manager();
-std::string message;
-int result = manager->StartDocking(&message);  // 启动回桩、充电和满电待机循环
-modi_sdk::ChassisDockingState docking;
-result = manager->GetDockingState(&docking);
-result = manager->CancelDocking(&message);      // 请求停止回充运动及充电
-// result == 0 仅表示关闭请求已接受；继续查询，直到 docking.active == false。
+### 4.5 ChassisSlamApi
 
-// 空闲时设置危险 5 cm、警告 15 cm、警告降速 30%，不改变安全开关。
-result = manager->SetSafetyParameters(0.05, 0.15, 30.0);
-double danger_m = 0., warning_m = 0., reduction_percent = 0.;
-if (result == 0)
-  result = manager->GetSafetyParameters(danger_m, warning_m, reduction_percent);
-```
-
-`StartDocking()` 先检查充电器连接：至少一仓有电池且所有在位仓都已连接时，
-服务端确认停稳后直接充电，不要求定位或配置桩位；未连接时才要求已有定位和有效
-充电桩配置，并依次完成回桩、精对接、接触检查和充电。两条路径接受新任务时均初始化
-`charged_once=false`。到达接触位置、确认停稳但仍未连接时立即后退重试，
-默认后退0.5米，首次尝试外最多再试3次；这两项由System回充配置决定。
-当前不设置额外充电连接等待计时，也不进行旧的横向触点搜索。
-至少有一仓电池且所有有电池的仓都连接充电器才允许充电。
-本轮收到充满反馈后，服务端设置 `charged_once=true`、关闭充电并保持满电待机；
-有效参与电池 SOC 低于 `99%` 时再次充电。满电待机仍属于活动会话。
-`CancelDocking()` 可在任意阶段请求关闭；服务端停止运动并确认禁止充电后，
-`active` 才变为 `false`。充电或满电待机时连接丢失，或重试耗尽仍未连接，
-也会进入关闭流程。
-SDK 通过回充会话管理充电，不提供直接充电开关接口。
+通过 `client.Chassis()->Slam()` 或 `client.Slam()` 获取接口。`map_name` 为控制器上的地图名称。
+地图坐标和线宽单位为 m，偏航角单位为 rad。
 
 | 接口 | 参数说明 | 返回值 | 说明 |
 |---|---|---|---|
-| `StartDocking(message=nullptr)` | 可选的提示输出指针 | `int`：`0` 请求接受，负值为错误码 | 启动新的回充会话。 |
-| `CancelDocking(message=nullptr)` | 可选的提示输出指针 | `int`：`0` 请求接受，负值为错误码 | 请求结束回充会话；轮询 `active=false` 确认关闭。 |
-| `GetDockingState(state, timeout_ms=5000)` | 状态输出指针、查询超时毫秒数 | `int`：`0` 查询成功，负值为错误码 | 读取回充会话，失败保持输出不变。 |
-| `GetDockingStateQuiet(timeout_ms, state)` | 查询超时毫秒数、状态输出指针 | 同上 | 无错误日志的轮询版本。 |
-| `SetSafetyParameters(danger_m, warning_m, reduction_percent)` | 两个距离（m）和降速百分比 | `int`，成功为 0 | 运行时成组更新，需新服务端。所有值有限，0 ≤ 危险距离 ≤ 警告距离，降速 0～100%。默认 0.05、0.10、50。规划余量取距离平均值，降速 30% 时保留 70% 轮速。 |
-| `GetSafetyParameters(danger_m, warning_m, reduction_percent)` | 三个 double 输出引用 | `int`，成功为 0 | 回读三个设置，失败时保持输出不变。 |
-| `SetSafetyStopEnabled(enabled)` | `bool` | `int`：`0` 成功，负值为错误码 | 单独启用或关闭自动安全运动禁止；不会触发或清除手动急停。 |
-| `GetSafetyStopEnabled(enabled)` | bool 输出引用 | `int`：`0` 成功，负值为错误码 | 读取安全停车使能；失败时不修改输出值。 |
-| `PowerOn()` / `PowerOff()` | 无 | `0` 成功，负值失败 | 底盘上下电。 |
-| `ClearFaults()` | 无 | `0` 成功，负值失败 | 清除底盘故障。 |
-| `GetRobotDomainId()` | 无 | Domain ID；失败 `-1` | 获取配置 Domain ID。 |
-| `SetRobotDomainId(domain_id)` | 新 Domain ID | `0` 成功，负值失败 | 修改后需重启底盘节点和 SDK。 |
-| `Estop(trigger)` | `true` 触发，`false` 清除 | `0` 成功，负值失败 | 控制底盘急停。 |
-| `GetSafetyState()` | 无 | `SafetyState` 整数；失败 `-1` | 获取安全状态机。 |
-| `GetChassisState()` | 无 | Init=0、PowerOff=1、PowerOn=2、Running=3；失败 `-1` | 获取底盘状态机。 |
+| `GetMapList(maps)` | `std::vector<std::string>&` 输出地图名称 | `0` 成功，非零失败 | 读取可用地图列表，允许为空。 |
+| `GetCurrentMapInfo(map)` | `GridMapInfo&` 输出地图信息 | `0` 成功，非零失败 | 读取当前地图名称和二维栅格。占用值为 0～100，负值表示未知。未加载地图时返回错误。 |
+| `LoadMap(map_name)` | 已有地图名称 | `0` 成功，非零失败 | 加载指定地图，加载后需单独启动定位。 |
+| `SetSlamMode(mode)` | `SlamMode` 枚举 | `0` 成功，非零失败 | `kMapping` 建图，`kLocalization` 定位，`kIdle` 空闲。退出建图前需保存或丢弃结果。 |
+| `GetSlamMode(mode)` | `SlamMode&` 输出模式 | `0` 成功，非零失败 | 读取当前模式。定位是否有效由 `GetBasePose` 返回的 `pose.valid` 判断。 |
+| `SaveMapping(map_name)` | 新地图名称 | `0` 成功，非零失败 | 保存地图并启动定位，不覆盖已有地图。调用可能长时间阻塞，失败后应检查地图是否已生成。 |
+| `DiscardMapping()` | 无 | `0` 成功，非零失败 | 丢弃本次未保存的建图结果并停止 SLAM。 |
+| `RemoveMap(map_name)` | 待删除的地图名称 | `0` 成功，非零失败 | 删除指定地图，当前加载的地图不可删除。 |
+| `GetPointCloud(cloud)` | `PointCloud3D&` 输出点云 | `0` 成功，非零失败 | 读取定位时最新一帧地图系点云，最多 5000 点。`timestamp_ns` 为 0 表示无有效帧。 |
+| `GetChargingStationPose(configured, pose)` | `bool&` 和 `ChassisBasePose&` 输出配置状态与桩位 | `0` 成功，非零失败 | 读取当前地图中生效的桩位。未配置时 `configured` 为 `false`，位姿无效。 |
+| `SetChargingStationPose(configured, pose)` | 是否指定人工桩位、地图系位姿 | `0` 成功，非零失败 | `true` 时按坐标和偏航角设置桩位，忽略 `pose.valid`。`false` 时恢复首个自动桩位，无自动桩位时清除配置。 |
+| `AddMapLine(start_x, start_y, end_x, end_y, line_width, result)` | 起点、终点、线宽和编辑结果 | `0` 成功，非零失败 | 添加线段障碍。线宽无效时使用一格宽度。 |
+| `AddMapRectangle(min_x, min_y, max_x, max_y, fill, line_width, result)` | 矩形对角坐标、填充标志、线宽和编辑结果 | `0` 成功，非零失败 | 添加矩形障碍。 |
+| `AddMapPolygon(vertices, fill, line_width, result)` | 有序顶点、填充标志、线宽和编辑结果 | `0` 成功，非零失败 | 添加多边形障碍。 |
+| `DeleteMapRectangle(min_x, min_y, max_x, max_y, result)` | 矩形对角坐标和编辑结果 | `0` 成功，非零失败 | 将矩形内部栅格设为空闲，无法撤销。 |
+| `DeleteMapPolygon(vertices, result)` | 有序顶点和编辑结果 | `0` 成功，非零失败 | 将多边形内部栅格设为空闲。 |
 
-`ChassisDockingState` 包含：
-
-| 字段 | 含义 |
-|---|---|
-| `state` / `message` | 当前阶段及说明；充电相关阶段为 `charging`、`charged_waiting`、`closing`、`closed`，任务失败为 `failed`。 |
-| `active` | 回桩、充电、满电待机和关闭确认期间为 `true`；关闭完成或失败终态为 `false`。 |
-| `charged_once` | 本次会话是否充满过，只在接受新会话时重置。 |
-| `charging_enabled` | 服务端是否已成功允许本轮充电；实际电流需读取电池状态。 |
-| `recharge_soc_threshold` | 满电待机后的再充阈值，单位 %，当前为 `99.0`。 |
-| `task_error_code` | 回充任务错误码，独立于查询接口返回码；查询成功也应检查此字段。 |
-| `target_distance_m` / `travelled_distance_m` | 精对接目标距离和已行进距离，单位 m。 |
-| `safety_override_active` | 回充期间是否使用安全距离覆盖设置。 |
-
-安全距离设置立即生效但不改写 YAML；底盘节点重启后恢复
-`system.safety_distance` 中的默认设置。`0.20 m` 是传感器融合分界：不大于
-`0.20 m` 的近场距离由超声波判断；大于 `0.20 m` 的范围由激光雷达判断，
-用户配置距离可以从 `0.01 m` 开始且无上限（实际有效范围受传感器量程和点云覆盖范围限制）。
-
-安全判断会读取八路超声波中的有效近场测量，并结合激光点云的远场占用栅格；
-无效的超声波读数不会被当作障碍。激光安全点云先转换到底盘坐标系，再按
-`system.safety_distance.lidar_min_height_m` 和 `lidar_max_height_m` 裁剪高度，
-默认范围为 `-0.10～1.50 m`。
+`vertices` 为 `std::vector<std::pair<double, double>>`，至少包含三个顶点。
+`fill` 为 `true` 时填充内部并忽略线宽，为 `false` 时仅绘制边框。
+`result` 为 `MapEditResult&` 输出参数，包含变更栅格数、序号和结果说明。
 
 ## 5. 数据结构与数值含义
 
@@ -582,46 +585,18 @@ SDK 通过回充会话管理充电，不提供直接充电开关接口。
 | 底盘伺服/故障数组 | 枚举数组 | 轮关节在前，转向关节在后。 |
 | 末端数组 | 二维数组 | 按 `GetEndEffectorNames()` 顺序。 |
 
-### 5.8 未公开枚举的原始码
+### 5.8 电池分项数据
 
-`ChassisErrorCode::error_code` 当前公开消息只定义为 `int32`，SDK 和
-`modi_system_msgs` 没有发布对应的枚举表。因此该值应视为底盘控制器原始错误码，
-不能转换为 `FaultCode`，需要结合所部署底盘控制器/驱动版本的错误码表解释。
+[电池分项查询](#421-电池分项查询)读取各舱的最新缓存，数据可能来自不同采样时刻。返回 `-113002` 表示底盘服务不可用。
 
-### 5.9 电池分项数据
-
-| SDK / HAL 接口 | SDK 返回值 | 含义 |
-| --- | --- | --- |
-| `GetBatteryCurrents()` | `std::vector<double>` | 电流，A |
-| `GetBatteryVoltages()` | `std::vector<double>` | 电压，V |
-| `GetBatterySoc()` | `std::vector<double>` | 相对 SOC，% |
-| `GetBatteryTemperatures()` | `std::vector<double>` | 温度，℃ |
-| `HasBattery()` | `std::vector<bool>` | 该舱是否装有电池，`true`=有电池 |
-| `GetBatteryChargingStates()` | `std::vector<ChargingState>` | `kNotConnected`/`kConnected`/`kCharging`/`kFullyCharged`；无电池时为 `kNotConnected` |
-| `GetBatteryErrorBits()` | `std::vector<std::uint32_t>` | 错误位图，uint32 |
-| `GetBatteryWarningBits()` | `std::vector<std::uint32_t>` | 警告位图，uint32 |
-
-各接口只读取最新缓存，不发送 CAN 查询或充电控制。
-数组顺序统一为服务端 `battery.id`；例如 `[1]` 时返回数组第 0 项代表舱 2。
-`id=0` 是舱 1，`id=1` 是舱 2，与插入电池的身份无关。收到该舱任意有效
-状态 1、状态 2 或错误/警告报文即可刷新计时；超过固定 8 秒时清空整舱数据，
-包括 `GetBatteryChargingStates()` 返回 `kNotConnected`、`HasBattery()` 返回
-`false`，返回数组长度和顺序保持不变。
-重新插入只更新新收字段，不恢复拔出前的旧字段；超时阈值不提供配置项。
-未收到报文时返回默认 `0`；单块电池超过 8 秒未收到有效 CAN 报文时，
-该块全部电池分项返回零值，表示电池仓断联或未插入。
-服务调用失败返回空数组，服务端没有电池 HAL 时返回 `-113002`，SDK 沿用通用服务错误日志。
-不同分项查询独立执行，不保证各项对应同一接收时刻。
-
-读取舱 1（ID 0）的 `0x17FF2000～2002` 和舱 2（ID 1）的 `0x18FF2000～2002`。
-电流按 U16LE ×0.1−1000 A 换算，相对 SOC 直接使用 BMS Byte 6，不读取绝对 SOC。
-`GetBatteryChargingStates()` 返回 `ChargingState` 枚举：`kNotConnected` 表示该舱无电池
-或充电器未连接；`kConnected` 表示充电器已连接但尚未检测到充电电流；
-`kCharging` 表示已连接且电流超过 0.1 A；`kFullyCharged` 来自 BMS `0x180` 的整组充电完成标志，映射当前参与充电的舱位。
-该标志不是各舱独立满电报文，也不由 SOC 达到 100% 或电流降低推断；`kConnected` 不能证明存在充电电流。
-`HasBattery()` 只表示该舱是否在 8 秒内收到过有效报文，与 SOC 是否为零无关。
-回充会话由服务端统一管理充电使能，至少存在一块电池且所有有电池的仓均连接
-充电器才能开启；仅舱 1、仅舱 2 或两仓都有电池时均按这个条件检查。
+| 数据项 | 含义 |
+|---|---|
+| 舱位顺序 | ID 0 对应舱 1，ID 1 对应舱 2。数组下标按配置顺序排列。 |
+| 电池在位 | `HasBattery` 表示该舱近期是否收到有效报文。电量为零时仍可能有电池在位。 |
+| 数据超时 | `jdbmscan` 超过 8 秒未收到某舱有效报文时，该舱数值清零，在位状态为 `false`，充电状态为 `kNotConnected`。数组长度和顺序不变。 |
+| 剩余电量 | `GetBatterySoc` 返回 BMS 上报的相对 SOC，单位 %。 |
+| 充电状态 | 取值见 [ChargingState](#531-chargingstate)。`kConnected` 仅表示已连接，`kFullyCharged` 表示整组充满，适用于当前参与充电的舱位。 |
+| 充电条件 | 至少一舱有电池，且所有在位电池均已连接充电器。 |
 
 ## 6. 实时话题参考
 
@@ -656,12 +631,11 @@ DDS 实时话题，用户不需要手动添加 `rt/` 前缀。
 | `RobotState` | `state()` | `int32`：Init=0、PowerOff=1、PowerOn=2、Running=3。 |
 | `DoubleArray` | `data()` | `double[]`，单位由话题决定：角度 rad、力 N、速度 rad/s、电流 A、温度 ℃。 |
 | `ServoJointCommand` | `target_joints()`、`period()`、`target_velocity()`、`target_acceleration()` | 关节位置 rad、周期 s、速度 rad/s、加速度 rad/s²。 |
-| `ServoLineCommand` | `target_poses()`、`period()` | 末端目标位姿数组和控制周期 s。 |
+| `ServoLineCommand` | `target_poses()`、`period()` | 世界系 TCP 目标位姿和伺服周期（s），用于位置伺服或笛卡尔阻抗。 |
 | `BaseVelocity` | `linear_x()`、`linear_y()`、`angular_z()` | 底盘速度，m/s、rad/s。 |
 | `BasePose` | `x()`、`y()`、`yaw()`、`valid()` | 底盘二维位姿，m/rad；`valid` 表示数据有效。 |
-| `ChassisErrorCode` | `error_code()` | `int32`，底盘控制器原始错误码；当前公共接口未定义统一枚举，参见 5.8 节。 |
+| `ChassisErrorCode` | `error_code()` | `int32`，底盘控制器错误码。 |
 | `ChassisSystemState` | `state()` | `int32`：Init=0、PowerOff=1、PowerOn=2、Running=3。 |
-
 | `BatteryCurrents` | `battery_currents()` | 电流数组，A，顺序为 `battery.id`。 |
 | `BatteryVoltages` | `battery_voltages()` | 电压数组，V，顺序为 `battery.id`。 |
 | `BatterySoc` | `battery_soc()` | 相对 SOC数组，%，顺序为 `battery.id`。 |
@@ -690,9 +664,9 @@ DDS 实时话题，用户不需要手动添加 `rt/` 前缀。
 | `/Robot/State/JointLimitFlags` | `BoolArray` | `data: bool[]` | 监控关节限位状态。 |
 | `/Robot/Io/BoardDi` | `BoolArray` | `data: bool[]` | 读取控制柜数字输入。 |
 | `/Robot/Io/ToolDi` | `BoolArray` | `data: bool[]` | 读取工具端数字输入。 |
-| `/Robot/State/EndEffectorPoses` | `PoseArray` | `poses: Pose[]` | 获取各末端实时位姿。 |
-| `/Robot/State/EndEffectorTwists` | `TwistArray` | `twists: TwistData[]` | 获取各末端实时速度。 |
-| `/Robot/State/EndEffectorAccels` | `TwistArray` | `twists: TwistData[]`，m/s²、rad/s² | 获取各末端线/角加速度。 |
+| `/Robot/State/EndEffectorPoses` | `PoseArray` | `poses: Pose[]` | 各 TCP 在世界系的 xyzRPY（m、rad）。 |
+| `/Robot/State/EndEffectorTwists` | `TwistArray` | `twists: TwistData[]` | 各 TCP 在世界系的线速度和角速度（m/s、rad/s）。 |
+| `/Robot/State/EndEffectorAccels` | `TwistArray` | `twists: TwistData[]`，m/s²、rad/s² | 各 TCP 在世界系的线加速度和角加速度（m/s²、rad/s²）。 |
 | `/Robot/State/EndEffectorWrenches` | `WrenchArray` | `wrenches: WrenchData[]` | 获取各末端六维力反馈。 |
 | `/Robot/State/ComPose` | `PoseArray` | `poses: Pose[]` | 获取各机型质心位姿。 |
 | `/Robot/State/FbasePose` | `PoseArray` | `poses: Pose[]` | 获取各机型浮动基位姿。 |
@@ -700,6 +674,7 @@ DDS 实时话题，用户不需要手动添加 `rt/` 前缀。
 | `/Robot/Force/RefPointWrenches` | `WrenchArray` | `wrenches: WrenchData[]` | 监控力控参考点六维力。 |
 | `/Robot/Motion/PlannerStatus` | `PlannerStatus` | `status: int32` | 判断规划器空闲、运行、完成或错误。 |
 | `/Robot/Manager/SafetyState` | `SafetyState` | `state: int32` | 监控 Normal、急停、故障和恢复状态。 |
+| `/Robot/Eef/ToolGripperState` | `ToolGripperStateArray` | 各臂名称、开度、温度、故障位图、运行状态和读取错误码 | 按臂名检查 `error_codes`，读取成功后确认夹爪动作和故障状态。 |
 | `/Robot/Manager/RobotState` | `RobotState` | `state: int32` | 监控机器人上下电和运行状态。 |
 
 关节数组按系统配置中的机器人、臂组、关节顺序排列；末端数组按
@@ -714,8 +689,8 @@ DDS 实时话题，用户不需要手动添加 `rt/` 前缀。
 |---|---|---|---|
 | `/Robot/Model/SetFbasePose` | `PoseArray` | `poses: Pose[]` | 周期更新各机型浮动基位姿。 |
 | `/Robot/Motion/ServoJoint` | `ServoJointCommand` | 目标关节、周期、可选速度/加速度 | 实时关节伺服控制。 |
-| `/Robot/Eef/ToolGripperCommand` | `ToolGripperCommandArray` | 物理臂名、模式、开度、速度、力度、连续夹取标志 | 按 20 Hz 发送当前目标，停止优先。参数范围与超时见[工具板夹爪接口](工具板夹爪接口.md)。 |
-| `/Robot/Motion/ServoLine` | `ServoLineCommand` | 世界系模型末端位姿数组、周期 | 位置模式下执行笛卡尔位置伺服，笛卡尔阻抗模式下更新参考位姿。切换模式前停止原发布端，切换成功后再发送新目标。 |
+| `/Robot/Eef/ToolGripperCommand` | `ToolGripperCommandArray` | 物理臂名、模式、开度、速度、力度、连续夹取标志 | 按 20 Hz 发送当前目标，停止优先。参数范围与超时见[夹爪控制话题](#夹爪控制话题)。 |
+| `/Robot/Motion/ServoLine` | `ServoLineCommand` | 世界系 TCP 位姿数组、周期 | 按世界系 TCP 位姿执行位置伺服或更新阻抗参考。切换模式前停止原发布端，切换成功后再发送新目标。 |
 
 `ServoJointCommand::target_joints` 的长度必须与驱动关节自由度一致；
 `ServoLineCommand::target_poses` 的外层顺序必须与末端配置一致。`period` 单位为秒，
@@ -730,6 +705,22 @@ DDS 实时话题，用户不需要手动添加 `rt/` 前缀。
 结束笛卡尔阻抗时，先停止发布，再调用 `FcDisable()`。服务端停止接收
 阻抗参考，待关节停稳后按实测位置恢复 CSP，确认各臂驱动模式后返回。
 指令流中断时，控制器保持最后的阻抗参考。再次跟踪需要显式退出并重新启用。
+
+#### 夹爪控制话题
+
+`/Robot/Eef/ToolGripperCommand` 按 `arm_name` 匹配夹爪，每帧每臂最多一条指令，`stop` 优先。
+
+| `mode` | 有效字段 | 说明 |
+|---|---|---|
+| `position` | `opening` 为 1～100%，可同时指定 `speed` 和 `force` | 设置目标开度。速度和力度均为 0 时沿用当前设置。 |
+| `parameters` | `speed` 为 1～100%，`force` 为原始值 100～1000 | 成对设置速度和力度，不触发开合。 |
+| `force` | `speed` 为 1～100%，`force` 为 50～1000 gf，`continuous` 默认为 `false` | 夹取一次，`continuous` 为 `true` 时持续夹取。 |
+| `release` | `speed` 为 1～100% | 张开至最大开口。 |
+| `stop` | 无需数值参数 | 停止夹爪并取消待发目标。 |
+
+每个夹爪同时只使用一个控制来源。建议以 20 Hz 发送当前目标，结束时发送 `stop`。
+有效动作指令中断 150 ms、失去运动许可或运动代次改变时，控制器请求停止已接管的夹爪。
+通过 `/Robot/Eef/ToolGripperState` 确认执行结果。
 
 ### 6.4 底盘实时订阅话题
 
@@ -775,13 +766,13 @@ Best Effort、历史深度 1；无电池配置时不注册或发布电池话题�
 
 ### 6.6 四方向融合安全状态
 
-```cpp
-std::array<modi_sdk::SafetyStatus, 4> status;
-const int error = chassis->State()->GetDirectionalSafetyStatus(status);
-```
+`GetDirectionalSafetyStatus` 和 `/Chassis/State/DirectionalSafetyStatus` 均按前、右、后、左的顺序返回四个方向的融合安全等级。
+查询失败时保留输出原值。角落的障碍物可能同时影响相邻两个方向。超声波测距接口仅返回原始距离。
 
-固定前、右、后、左。枚举 kSafe/kWarning/kDanger/kUnknown 对应 0/1/2/3；
-查询失败保持输出原值，成功时未知不代表安全。查询响应仅携带 request_id、error_code 和四方向 status；错误说明由统一错误码表解析。服务与上述专用话题读取同一控制周期的
-融合快照，角落障碍同时作用于相邻两方向。超声波距离查询和话题仅提供原始测距，不再附带安全等级。
+| `SafetyStatus` | 数值 | 含义 |
+|---|---|---|
+| `kSafe` | `0` | 安全。 |
+| `kWarning` | `1` | 警告。 |
+| `kDanger` | `2` | 危险。 |
+| `kUnknown` | `3` | 状态未知，不能视为安全。 |
 
-地图导航的三种路径重载均支持第二参数 loop_navigation（默认 false），传 true 时至少两个目标点。单点导航和遍历不循环。Scope 路径导航从页面勾选项经 HTTP、SDK 到 DDS 原样传递该标志。

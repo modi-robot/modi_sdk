@@ -1,16 +1,21 @@
-"""读取机械臂名称、关节实际位置和 System 状态。"""
+"""读取机械臂名称、关节实际位置、世界系 TCP 位姿和 System 状态。"""
 
 import argparse
+import re
 from math import degrees
 
-from modi_sdk import RobotClient
+from py_modi_sdk import RobotClient
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("robot_id", help="System 配置中的 robot_id")
-    parser.add_argument("--domain-id", type=int, default=0, help="DDS 域编号")
+    parser.add_argument("domain_id", type=int, help="DDS 域号（0～232）")
     args = parser.parse_args()
+    if not re.fullmatch(r"[a-zA-Z0-9_]{1,64}", args.robot_id):
+        parser.error("设备 ID 应为 1～64 个字母、数字或下划线")
+    if not 0 <= args.domain_id <= 232:
+        parser.error("domain_id 必须是 0～232 的整数")
 
     config = RobotClient.Config()
     config.target_robot_id = args.robot_id
@@ -41,6 +46,11 @@ def main():
         print(f"关节实际位置（共 {len(positions)} 个，按 SDK 关节顺序）")
         for index, position in enumerate(positions, start=1):
             print(f"  {index:2d}  {degrees(position):8.3f}°")
+        poses = robot.state().get_end_effector_poses()
+        if not poses:
+            print("未读取到 TCP 位姿")
+        for index, pose in enumerate(poses):
+            print(f"世界系 TCP[{index}] xyzRPY（m、rad）", *pose)
     finally:
         client.stop()
 

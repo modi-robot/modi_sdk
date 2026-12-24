@@ -3,10 +3,13 @@
  * @brief 默认订阅关节位置，带 --full 时每轮查询双臂关节、末端和规划状态。
  */
 
+#include <charconv>
 #include <chrono>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
 
 #include "modi_system_msgs/msg/joint_positions.hpp"
@@ -26,9 +29,34 @@
 
 int main(int argc, char** argv) {
   try {
-    if (rclcpp::remove_ros_arguments(argc, argv).size() == 1) {
-      rclcpp::init(argc, argv);
-      auto node = std::make_shared<rclcpp::Node>("modi_dual_arm_state_example");
+    if (argc <= 3) {
+      const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                     std::string_view(argv[1]) == "-h");
+      if (argc != 3 || help) {
+        (help ? std::cout : std::cerr)
+            << "用法 " << argv[0] << " <robot_id> <domain_id>\n";
+        return help ? 0 : 2;
+      }
+      const std::string device_id(argv[1]);
+      const std::string_view domain(argv[2]);
+      int domain_id = 0;
+      const auto end = domain.data() + domain.size();
+      const auto parsed = std::from_chars(domain.data(), end, domain_id);
+      if (device_id.empty() || device_id.size() > 64 ||
+          device_id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN"
+                                      "OPQRSTUVWXYZ0123456789_") !=
+              std::string::npos ||
+          parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+          domain_id > 232) {
+        std::cerr << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 "
+                     "的整数\n";
+        return 2;
+      }
+      rclcpp::InitOptions options;
+      options.set_domain_id(domain_id);
+      rclcpp::init(0, nullptr, options);
+      auto node = std::make_shared<rclcpp::Node>("modi_dual_arm_state_example",
+                                                 "/" + device_id);
       const auto subscription =
           node->create_subscription<modi_system_msgs::msg::JointPositions>(
               "Robot/State/JointPositions",
@@ -50,7 +78,7 @@ int main(int argc, char** argv) {
       return 0;
     }
 #ifdef MODI_ROS2_FULL_STATE
-    DualArmClient client(argc, argv, "modi_dual_arm_state_example", false);
+    DualArmClient client(argc, argv, "modi_dual_arm_state_example");
     if (client.args().size() != 1 || client.args().front() != "--full") {
       throw std::invalid_argument("仅支持 --full 查询完整状态");
     }
@@ -83,7 +111,7 @@ int main(int argc, char** argv) {
       const auto wrenches = client.Call<srv::GetEndEffectorWrenchesData>(
           "State/GetEndEffectorWrenchesData");
       for (std::size_t i = 0; i < poses->poses.size(); ++i) {
-        std::cout << "末端[" << i << "] 位姿(xyz/rpy)";
+        std::cout << "世界系 TCP[" << i << "] xyzRPY (m, rad)";
         for (const auto& value : poses->poses[i].data)
           std::cout << ' ' << value;
         std::cout << '\n';

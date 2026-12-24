@@ -14,7 +14,7 @@ from dual_arm_client import DualArmClient
 
 
 def main() -> int:
-    with DualArmClient("modi_dual_arm_state_example", False) as client:
+    with DualArmClient("modi_dual_arm_state_example") as client:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--full", action="store_true", help="持续查询完整状态")
         parser.add_argument("--timeout", type=float, default=5.0, help="首帧等待时间，单位秒")
@@ -63,7 +63,7 @@ def main() -> int:
             poses = client.call(srv.GetEndEffectorPoses, "State/GetEndEffectorPoses")
             wrenches = client.call(srv.GetEndEffectorWrenchesData, "State/GetEndEffectorWrenchesData")
             for i, pose in enumerate(poses.poses):
-                print(f"末端[{i}] 位姿(xyz/rpy)", *pose.data)
+                print(f"世界系 TCP[{i}] xyzRPY（m、rad）", *pose.data)
             for i, wrench in enumerate(wrenches.wrenches):
                 print(f"末端[{i}] 力与力矩(N, N·m)", *wrench.data)
             planner = client.call(srv.GetPlannerStatus, "Motion/GetPlannerStatus")

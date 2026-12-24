@@ -1,0 +1,36 @@
+"""控制自动回充，退出前请求结束本次会话。"""
+
+import sys
+
+from chassis_client import ChassisClient, checked
+
+
+def main():
+    with ChassisClient("modi_chassis_docking_session") as client:
+        print("s 回充 x 取消 p 查看状态 q 退出")
+        pending = False
+        try:
+            while client.active:
+                key = client.key()
+                if key in ("q", "\x1b") or not client.active:
+                    break
+                if key == "s":
+                    pending = True
+                    checked(client.manager.start_docking())
+                if key == "x":
+                    checked(client.manager.cancel_docking())
+                if key == "p":
+                    state = checked(client.manager.get_docking_state())
+                    print(state.state, "active", state.active, "task_error_code", state.task_error_code)
+                    pending = pending and state.active
+        finally:
+            if pending:
+                client.close_docking()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1)

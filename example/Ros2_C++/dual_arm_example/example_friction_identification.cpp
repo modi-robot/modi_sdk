@@ -1,6 +1,6 @@
 /**
  * @file example_friction_identification.cpp
- * @brief --execute 启动双臂摩擦辨识，额外指定 --write
+ * @brief 启动双臂摩擦辨识，额外指定 --write
  * 才逐臂写入摩擦参数和碰撞残差。
  */
 
@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
   constexpr int kRunning = 1;
   constexpr int kSucceeded = 2;
   try {
-    DualArmClient client(argc, argv, "modi_dual_arm_friction_example", true);
+    DualArmClient client(argc, argv, "modi_dual_arm_friction_example");
     const bool write =
         client.args().size() == 1 && client.args().front() == "--write";
     if (!client.args().empty() && !write)

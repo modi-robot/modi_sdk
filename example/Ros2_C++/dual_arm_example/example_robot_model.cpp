@@ -23,7 +23,7 @@
 
 int main(int argc, char** argv) {
   try {
-    DualArmClient client(argc, argv, "modi_dual_arm_model_example", false);
+    DualArmClient client(argc, argv, "modi_dual_arm_model_example");
     const auto& args = client.args();
     if (!args.empty() && args.front() != "--tools")
       throw std::invalid_argument(

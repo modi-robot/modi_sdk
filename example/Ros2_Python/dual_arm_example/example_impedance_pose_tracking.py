@@ -12,7 +12,7 @@ from dual_arm_client import DualArmClient
 
 
 def main() -> int:
-    with DualArmClient("modi_impedance_pose_tracking", True) as client:
+    with DualArmClient("modi_impedance_pose_tracking") as client:
         once = client.args == ["--once"]
         if client.args and not once:
             raise ValueError("仅支持可选参数 --once")
@@ -30,11 +30,12 @@ def main() -> int:
             raise RuntimeError("需要两条七轴机械臂的有效反馈")
         if any(abs(q - goal) > math.radians(0.5) for q, goal in zip(current, preset)):
             client.move_joint(preset, 0.1, 0.2)
-        center = client.call(srv.GetEndEffectorPoses, "State/GetEndEffectorPoses").poses
-        if len(center) != 2 or any(
-            len(p.data) != 6 or not all(map(math.isfinite, p.data)) for p in center
+        # 反馈已经是世界系 TCP 位姿，直接作为伺服起点。
+        tcp_center = client.call(srv.GetEndEffectorPoses, "State/GetEndEffectorPoses").poses
+        if len(tcp_center) != 2 or any(
+            len(p.data) != 6 or not all(map(math.isfinite, p.data)) for p in tcp_center
         ):
-            raise RuntimeError("需要两个有效的末端位姿")
+            raise RuntimeError("需要两个有效的TCP 位姿")
 
         # 平移刚度单位 N/m，旋转刚度单位 Nm/rad。
         stiffness = [500.0, 500.0, 500.0, 5.0, 5.0, 5.0]
@@ -79,7 +80,7 @@ def main() -> int:
         try:
             client.call(srv.FcEnable, "Force/FcEnable", srv.FcEnable.Request(controller_type=impedance))
             command = msg.ServoLineCommand(
-                target_poses=[msg.Pose(data=list(p.data)) for p in center], period=period
+                target_poses=[msg.Pose(data=list(p.data)) for p in tcp_center], period=period
             )
             publisher = client.node.create_publisher(msg.ServoLineCommand, "Robot/Motion/ServoLine", qos)
             for message, topic, callback in (
@@ -110,7 +111,7 @@ def main() -> int:
                         blend.append(u ** 3 * (10 + u * (-15 + 6 * u)))
                     dy = 0.05 * (blend[0] - blend[2])
                     yaw = math.radians(30) * (blend[1] - blend[3])
-                    for pose, origin, sign in zip(command.target_poses, center, (1, -1)):
+                    for pose, origin, sign in zip(command.target_poses, tcp_center, (1, -1)):
                         pose.data[1] = origin.data[1] + sign * dy
                         pose.data[5] = origin.data[5] + sign * yaw
                     publisher.publish(command)

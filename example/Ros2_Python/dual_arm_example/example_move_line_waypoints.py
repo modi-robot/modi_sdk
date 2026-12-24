@@ -26,7 +26,7 @@ OFFSETS = (
 
 
 def main() -> None:
-    with DualArmClient("modi_dual_arm_move_line_waypoints", True) as client:
+    with DualArmClient("modi_dual_arm_move_line_waypoints") as client:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--once", action="store_true", help="仅执行一圈")
         parser.add_argument("--blend-radius", type=float, default=0.005, help="圆角半径，单位 m")

@@ -9,28 +9,64 @@
  * 4. 完成操作后调用 client.Stop() 关闭 SDK 客户端。
  *
  * 命令行参数：
- * - <chassis_id>：依次演示清故障、状态读取和上下电。
- * - <chassis_id> estop-on / estop-off：触发或解除急停。
- * - <chassis_id> set-domain <id>：修改 DDS Domain ID，重启后生效。
- * 通过首个命令行参数指定 chassis_id，DDS Domain ID 使用默认值 0。
+ * - <chassis_id> <domain_id>：依次演示清故障、状态读取和上下电。
+ * - <chassis_id> <domain_id> estop-on / estop-off：触发或解除急停。
+ * - <chassis_id> <domain_id> set-domain <id>：修改 DDS Domain ID，重启后生效。
+ * 前两个参数依次为底盘 ID 和 DDS 域号。
  */
 
+#include <charconv>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 #include "modi_sdk/robot_client.hpp"
 
 int main(int argc, char** argv) {
-  // 命令行参数指定管理操作。
-  if ((argc != 2 && argc != 3 && argc != 4) || argv[1][0] == '\0') {
-    std::cerr << "usage: chassis_example_manager "
-                 "<chassis_id> [estop-on|estop-off|set-domain <id>]\n";
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                 std::string_view(argv[1]) == "-h");
+  if (argc < 3 || help) {
+    (help ? std::cout : std::cerr)
+        << "用法 " << argv[0]
+        << " <chassis_id> <domain_id> [estop-on|estop-off|set-domain 新域号]\n";
+    return help ? 0 : 2;
+  }
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+          std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+      domain_id > 232) {
+    std::cerr
+        << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
+    return 2;
+  }
+  const std::string action = argc > 3 ? argv[3] : "";
+  int new_domain_id = 0;
+  if (action == "set-domain" && argc == 5) {
+    const std::string value(argv[4]);
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, new_domain_id);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || new_domain_id < 0 ||
+        new_domain_id > 232) {
+      std::cerr << "新域号必须是 0～232 的整数。\n";
+      return 2;
+    }
+  } else if (argc != 3 &&
+             !(argc == 4 && (action == "estop-on" || action == "estop-off"))) {
+    std::cerr << "可选参数为 estop-on、estop-off 或 set-domain 新域号。\n";
     return 2;
   }
 
   // 1. 创建并启动 SDK 客户端，建立与底盘服务的通信。
   modi_sdk::RobotClient::Config config;
-  config.target_robot_id = argv[1];
+  config.target_robot_id = device_id;
+  config.domain_id = domain_id;
   modi_sdk::RobotClient client(config);
   if (!client.Start()) {
     std::cerr << "RobotClient::Start failed\n";
@@ -50,37 +86,17 @@ int main(int argc, char** argv) {
     std::cerr << "GetDomainId 失败：" << domain_result << '\n';
   }
 
-  if (argc >= 3 && std::string(argv[2]) == "set-domain") {
-    if (argc != 4) {
-      std::cerr << "set-domain requires an id\n";
-      client.Stop();
-      return 2;
-    }
-    const int domain_id = std::stoi(argv[3]);
-    // 修改配置文件中的 Domain ID，重启底盘服务和 SDK 后生效。
-    std::cout << "SetDomainId(" << domain_id
-              << "): " << manager->SetDomainId(domain_id) << '\n';
+  if (action == "set-domain") {
+    std::cout << "SetDomainId(" << new_domain_id
+              << "): " << manager->SetDomainId(new_domain_id) << '\n';
     client.Stop();
     return 0;
   }
 
-  if (argc == 3 && std::string(argv[2]) == "estop-on") {
-    // 触发急停：Estop(true)。
-    std::cout << "Estop(true): " << manager->Estop(true) << '\n';
+  if (action == "estop-on" || action == "estop-off") {
+    std::cout << "Estop: " << manager->Estop(action == "estop-on") << '\n';
     client.Stop();
     return 0;
-  }
-
-  if (argc == 3 && std::string(argv[2]) == "estop-off") {
-    // 解除急停：Estop(false)。
-    std::cout << "Estop(false): " << manager->Estop(false) << '\n';
-    client.Stop();
-    return 0;
-  }
-  if (argc != 2) {
-    std::cerr << "unknown command\n";
-    client.Stop();
-    return 2;
   }
 
   // 4. 清除可恢复故障，并读取安全状态和底盘状态。

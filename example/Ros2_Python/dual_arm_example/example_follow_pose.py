@@ -11,7 +11,7 @@ from dual_arm_client import DualArmClient
 
 
 def main() -> int:
-    with DualArmClient("modi_follow_pose", True) as client:
+    with DualArmClient("modi_follow_pose") as client:
         once = client.args == ["--once"]
         if client.args and not once:
             raise ValueError("仅支持可选参数 --once")

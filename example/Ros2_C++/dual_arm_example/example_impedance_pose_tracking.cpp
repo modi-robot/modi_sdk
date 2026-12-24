@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
   constexpr int kCartesianImpedance = 2;
   constexpr int kPositionControl = 5;
   try {
-    DualArmClient client(argc, argv, "modi_impedance_pose_tracking", true);
+    DualArmClient client(argc, argv, "modi_impedance_pose_tracking");
     const bool once = client.args() == Names{"--once"};
     if (!once && !client.args().empty())
       throw std::invalid_argument("仅支持可选参数 --once");
@@ -67,16 +67,17 @@ int main(int argc, char** argv) {
       if (std::abs(current[i] - preset[i]) > 0.5 * kRad) reached = false;
     }
     if (!reached) client.MoveJoint(preset, 0.1, 0.2);
-    const auto center =
+    // 反馈已经是世界系 TCP 位姿，直接作为伺服起点。
+    const auto tcp_center =
         client.Call<srv::GetEndEffectorPoses>("State/GetEndEffectorPoses")
             ->poses;
-    if (center.size() != 2) throw std::runtime_error("需要两个末端位姿");
-    for (const auto& pose : center) {
+    if (tcp_center.size() != 2) throw std::runtime_error("需要两个TCP 位姿");
+    for (const auto& pose : tcp_center) {
       if (pose.data.size() != 6)
-        throw std::runtime_error("末端位姿必须是 xyzRPY");
+        throw std::runtime_error("TCP 位姿必须是 xyzRPY");
       for (double value : pose.data) {
         if (!std::isfinite(value))
-          throw std::runtime_error("末端位姿存在无效值");
+          throw std::runtime_error("TCP 位姿存在无效值");
       }
     }
 
@@ -99,7 +100,7 @@ int main(int argc, char** argv) {
       client.Call<srv::FcEnable>("Force/FcEnable", enable);
       msg::ServoLineCommand command;
       command.period = period;
-      command.target_poses = center;
+      command.target_poses = tcp_center;
       const auto qos = rclcpp::SensorDataQoS().keep_last(1);
       const auto publisher =
           client.node()->create_publisher<msg::ServoLineCommand>(
@@ -165,9 +166,9 @@ int main(int argc, char** argv) {
           const double yaw = 30 * kRad * (blend[1] - blend[3]);
           for (std::size_t i = 0; i < 2; ++i) {
             command.target_poses[i].data[1] =
-                center[i].data[1] + (i == 0 ? dy : -dy);
+                tcp_center[i].data[1] + (i == 0 ? dy : -dy);
             command.target_poses[i].data[5] =
-                center[i].data[5] + (i == 0 ? yaw : -yaw);
+                tcp_center[i].data[5] + (i == 0 ? yaw : -yaw);
           }
           publisher->publish(command);
           if (once && elapsed >= 6.5) break;

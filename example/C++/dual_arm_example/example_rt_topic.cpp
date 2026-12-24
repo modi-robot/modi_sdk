@@ -1,15 +1,17 @@
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
-#include "modi_sdk/type_def.hpp"
 #include "modi_sdk/robot_client.hpp"
+#include "modi_sdk/type_def.hpp"
 #include "modi_type_def.h"
 
 // example_rt_topic（双臂）
@@ -48,15 +50,34 @@ void PrintSeq(const std::string& label, const Seq& seq) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                 std::string_view(argv[1]) == "-h");
+  if (argc != 3 || help) {
+    (help ? std::cout : std::cerr)
+        << "用法 " << argv[0] << " <robot_id> <domain_id>\n";
+    return help ? 0 : 2;
+  }
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+          std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+      domain_id > 232) {
+    std::cerr
+        << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
+    return 2;
+  }
   signal(SIGINT, SignalHandler);
   signal(SIGTERM, SignalHandler);
 
   modi_sdk::RobotClient::Config cfg;
-  if (argc != 2) {
-    std::cerr << "Usage: " << argv[0] << " <robot_id>\n";
-    return 2;
-  }
-  cfg.target_robot_id = argv[1];
+  cfg.target_robot_id = device_id;
+  cfg.domain_id = domain_id;
   auto client = std::make_shared<modi_sdk::RobotClient>(cfg);
   Snapshot snap;
 
@@ -141,7 +162,7 @@ int main(int argc, char* argv[]) {
     PrintSeq("jvel", s.jvel.joint_velocities());
     PrintSeq("jtorque", s.jtor.joint_torques());
     for (size_t i = 0; i < s.ee_poses.poses().size(); ++i) {
-      PrintSeq("ee[" + std::to_string(i) + "] xyzrpy",
+      PrintSeq("世界系 TCP[" + std::to_string(i) + "] xyzRPY (m, rad)",
                s.ee_poses.poses()[i].data());
     }
     for (size_t i = 0; i < s.ee_wrenches.wrenches().size(); ++i) {

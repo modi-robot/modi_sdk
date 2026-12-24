@@ -15,7 +15,7 @@
 
 int main(int argc, char** argv) {
   try {
-    DualArmClient client(argc, argv, "modi_dual_arm_algorithm_example", false);
+    DualArmClient client(argc, argv, "modi_dual_arm_algorithm_example");
     if (!client.args().empty())
       throw std::invalid_argument("算法示例无需额外参数");
     const auto ends =

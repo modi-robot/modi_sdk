@@ -20,7 +20,7 @@
 
 int main(int argc, char** argv) {
   try {
-    DualArmClient client(argc, argv, "modi_dual_arm_move_line_waypoints", true);
+    DualArmClient client(argc, argv, "modi_dual_arm_move_line_waypoints");
     bool once = false;
     srv::MoveLineWaypoints::Request path;
     path.velocity = 0.1;

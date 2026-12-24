@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import re
 import sys
 import threading
 import time
@@ -10,15 +11,17 @@ import time
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("chassis_id", help="System 配置中的 chassis_id")
-    parser.add_argument("--domain-id", type=int, default=0, help="DDS 域编号")
+    parser.add_argument("domain_id", type=int, help="DDS 域号（0～232）")
     parser.add_argument("--timeout", type=float, default=5.0, help="等待首条点云消息的时间，单位秒")
     args = parser.parse_args()
+    if not re.fullmatch(r"[a-zA-Z0-9_]{1,64}", args.chassis_id):
+        parser.error("设备 ID 应为 1～64 个字母、数字或下划线")
     if not 0 <= args.domain_id <= 232:
-        parser.error("--domain-id 必须在 0～232")
+        parser.error("domain_id 必须是 0～232 的整数")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout 必须为有限正数")
 
-    from modi_sdk import RobotClient
+    from py_modi_sdk import RobotClient
 
     received = threading.Event()
     next_print = 0.0

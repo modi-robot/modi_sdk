@@ -8,7 +8,7 @@ from dual_arm_client import DualArmClient
 
 
 def main() -> int:
-    with DualArmClient("modi_dual_arm_model_example", False) as client:
+    with DualArmClient("modi_dual_arm_model_example") as client:
         if client.args and client.args[0] != "--tools":
             raise ValueError("工具名称用 --tools 指定，顺序与末端名称一致")
         all_dof = client.call(srv.GetAllJointDOF, "Model/GetAllJointDOF")

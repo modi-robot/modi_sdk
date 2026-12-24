@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import re
 import time
 
 import rclpy
@@ -15,11 +16,13 @@ from rclpy.validate_full_topic_name import validate_full_topic_name
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("chassis_id", help="底盘的 system.chassis_id")
-    parser.add_argument("--domain-id", type=int, help="DDS domain，默认使用 ROS_DOMAIN_ID")
+    parser.add_argument("domain_id", type=int, help="DDS 域号（0～232）")
     parser.add_argument("--timeout", type=float, default=5.0, help="等待时间，单位秒")
     args = parser.parse_args()
-    if args.domain_id is not None and not 0 <= args.domain_id <= 232:
-        parser.error("--domain-id 必须在 0～232")
+    if not re.fullmatch(r"[a-zA-Z0-9_]{1,64}", args.chassis_id):
+        parser.error("设备 ID 应为 1～64 个字母、数字或下划线")
+    if not 0 <= args.domain_id <= 232:
+        parser.error("domain_id 必须是 0～232 的整数")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout 必须为有限正数")
 

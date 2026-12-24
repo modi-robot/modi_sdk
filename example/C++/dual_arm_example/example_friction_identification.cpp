@@ -1,11 +1,13 @@
-// Usage: dual_arm_example_friction_identification <robot_id> [--write]
+// Usage: dual_arm_example_friction_identification <robot_id> <domain_id> [--write]
 // 一次启动双臂任务，共享状态；结果按臂查询，取消任一臂会停止整组。
 // Writes are explicitly enabled with --write, after both identifications
 // finish.
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "modi_error_codes/name.hpp"
@@ -15,15 +17,38 @@ volatile std::sig_atomic_t running = 1;
 void Signal(int) { running = 0; }
 }  // namespace
 int main(int argc, char** argv) {
-  if (argc < 2 || argc > 3 ||
-      (argc == 3 && std::string(argv[2]) != "--write")) {
-    std::cerr << "Usage: " << argv[0] << " <robot_id> [--write]\n";
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                 std::string_view(argv[1]) == "-h");
+  if (argc < 3 || help) {
+    (help ? std::cout : std::cerr)
+        << "用法 " << argv[0] << " <robot_id> <domain_id> [--write]\n";
+    return help ? 0 : 2;
+  }
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+          std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+      domain_id > 232) {
+    std::cerr
+        << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
+    return 2;
+  }
+  const bool write = argc == 4 && std::string(argv[3]) == "--write";
+  if (argc > 3 && !write) {
+    std::cerr << "辨识只支持附加 --write 写回结果\n";
     return 2;
   }
   std::signal(SIGINT, Signal);
   std::signal(SIGTERM, Signal);
   modi_sdk::RobotClient::Config config;
-  config.target_robot_id = argv[1];
+  config.target_robot_id = device_id;
+  config.domain_id = domain_id;
   modi_sdk::RobotClient client(config);
   if (!client.Start()) return 1;
   auto robot = client.Robot();
@@ -73,7 +98,7 @@ int main(int argc, char** argv) {
       for (double x : row) std::cout << x << ' ';
       std::cout << '\n';
     }
-    if (argc != 3 || !running) continue;
+    if (!write || !running) continue;
     for (int stage = 0; stage < 2; ++stage) {
       if (!running) return 1;
       int ret = stage == 0 ? robot->Model()->SetJointFrictionParams(arm, params)

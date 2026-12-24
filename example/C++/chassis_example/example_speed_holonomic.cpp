@@ -7,25 +7,46 @@
  * StopMotion()、PowerOff() 和 client.Stop()。
  *
  * 本示例发送 vx=0.1 m/s、vy=0.1 m/s、wz=0.15 rad/s，持续约 3 秒。
- * 通过首个命令行参数指定 chassis_id，DDS Domain ID 使用默认值 0。
+ * 前两个参数依次为底盘 ID 和 DDS 域号。
  */
 
+#include <charconv>
 #include <chrono>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "modi_sdk/robot_client.hpp"
 
 int main(int argc, char** argv) {
-  if (argc != 2 || argv[1][0] == '\0') {
-    std::cerr << "Usage: " << argv[0] << " <chassis_id>\n";
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                 std::string_view(argv[1]) == "-h");
+  if (argc != 3 || help) {
+    (help ? std::cout : std::cerr)
+        << "用法 " << argv[0] << " <chassis_id> <domain_id>\n";
+    return help ? 0 : 2;
+  }
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+          std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+      domain_id > 232) {
+    std::cerr
+        << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
     return 2;
   }
 
   // 1. 创建并启动 SDK 客户端。
   modi_sdk::RobotClient::Config config;
-  config.target_robot_id = argv[1];
+  config.target_robot_id = device_id;
+  config.domain_id = domain_id;
   modi_sdk::RobotClient client(config);
   if (!client.Start()) {
     std::cerr << "RobotClient::Start() 失败\n";

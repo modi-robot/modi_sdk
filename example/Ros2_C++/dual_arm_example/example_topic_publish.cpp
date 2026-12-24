@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
   using Clock = std::chrono::steady_clock;
   using namespace std::chrono_literals;
   try {
-    DualArmClient client(argc, argv, "modi_dual_arm_topic_publish", true);
+    DualArmClient client(argc, argv, "modi_dual_arm_topic_publish");
     const bool once = client.args() == std::vector<std::string>{"--once"};
     if (!once && !client.args().empty())
       throw std::invalid_argument("仅支持 --once");

@@ -4,6 +4,7 @@
 // 速度、加速度为关节上限；重规划期间保持最后位置，末端路径不保证为直线。
 // 运行前手动上电并退出拖动；Ctrl+C 请求停止，不改变电源状态。
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -12,6 +13,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -26,8 +28,26 @@ void HandleSignal(int) { g_running = 0; }
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  if (argc != 2 && argc != 3) {
-    std::cerr << "用法: " << argv[0] << " <robot_id> [domain_id]\n";
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                 std::string_view(argv[1]) == "-h");
+  if (argc != 3 || help) {
+    (help ? std::cout : std::cerr)
+        << "用法 " << argv[0] << " <robot_id> <domain_id>\n";
+    return help ? 0 : 2;
+  }
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+          std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+      domain_id > 232) {
+    std::cerr
+        << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
     return 2;
   }
   std::signal(SIGINT, HandleSignal);
@@ -37,14 +57,8 @@ int main(int argc, char* argv[]) {
   int exit_code = 0;
   try {
     modi_sdk::RobotClient::Config config;
-    config.target_robot_id = argv[1];
-    if (argc == 3) {
-      std::size_t consumed = 0;
-      config.domain_id = std::stoi(argv[2], &consumed);
-      if (consumed != std::string(argv[2]).size() || config.domain_id < 0) {
-        throw std::runtime_error("domain_id 必须是非负整数");
-      }
-    }
+    config.target_robot_id = device_id;
+    config.domain_id = domain_id;
     config.spin_frequency_hz = 200.0;
     client = std::make_shared<modi_sdk::RobotClient>(config);
     if (!client->Start()) throw std::runtime_error("RobotClient::Start 失败");

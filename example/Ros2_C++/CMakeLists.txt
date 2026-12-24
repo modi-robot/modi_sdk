@@ -72,8 +72,30 @@ target_link_libraries(ros2_dual_arm_example_robot_state modi_ros2_dual_arm_clien
 foreach(name IN ITEMS
     algorithm arm_angle_motion_control follow_joint follow_pose
     friction_identification impedance_pose_tracking motion_control
-    move_line_waypoints robot_model rt_topic servo_joint
+    move_line_waypoints move_spline robot_model rt_topic servo_joint
     set_installation_position topic_publish)
   add_ros2_example(dual_arm ${name})
   target_link_libraries(ros2_dual_arm_example_${name} modi_ros2_dual_arm_client)
+endforeach()
+
+# 旧版底盘服务将错误码放在轮数之前，无法正确解码当前控制器的应答。
+set(wheel_service "${modi_system_msgs_DIR}/../srv/GetChassisWheelCount.srv")
+if(EXISTS "${wheel_service}")
+  file(STRINGS "${wheel_service}" wheel_fields REGEX "^int32 (value|error_code)")
+endif()
+if(NOT "${wheel_fields}" STREQUAL "int32 value;int32 error_code")
+  message(STATUS "底盘服务定义不匹配，仅编译底盘订阅示例，请加载配套的 modi_system_msgs")
+  return()
+endif()
+
+# 底盘原生 ROS 2 服务示例。
+add_library(modi_ros2_chassis_client STATIC chassis_example/chassis_client.cpp)
+target_compile_features(modi_ros2_chassis_client PRIVATE cxx_std_17)
+ament_target_dependencies(modi_ros2_chassis_client rclcpp modi_system_msgs)
+foreach(name IN ITEMS
+    robot_model robot_state ultrasonic_radar manager motion_control
+    speed_translate speed_ackermann speed_holonomic keyboard_control
+    docking_session slam navigation localization_navigation)
+  add_ros2_example(chassis ${name})
+  target_link_libraries(ros2_chassis_example_${name} modi_ros2_chassis_client)
 endforeach()

@@ -1,4 +1,4 @@
-"""--execute 启动双臂摩擦辨识，额外指定 --write 才逐臂写入摩擦参数和碰撞残差。"""
+"""启动双臂摩擦辨识，额外指定 --write 才逐臂写入摩擦参数和碰撞残差。"""
 
 import math
 import sys
@@ -39,7 +39,7 @@ def wait_for_calibration(client: DualArmClient, arm: str) -> None:
 
 
 def main() -> int:
-    with DualArmClient("modi_dual_arm_friction_example", True) as client:
+    with DualArmClient("modi_dual_arm_friction_example") as client:
         write = client.args == ["--write"]
         if client.args and not write:
             raise ValueError("辨识只支持附加 --write 写回结果")

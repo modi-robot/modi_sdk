@@ -10,7 +10,7 @@ from dual_arm_client import DualArmClient
 
 
 def main() -> None:
-    with DualArmClient("modi_dual_arm_installation_position", True) as client:
+    with DualArmClient("modi_dual_arm_installation_position") as client:
         if client.args and client.args != ["--once"]:
             raise ValueError("可选参数为 --once，指定后只执行一轮")
         client.require_ready()

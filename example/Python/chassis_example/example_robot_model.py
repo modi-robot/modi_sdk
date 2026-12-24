@@ -1,40 +1,27 @@
-"""读取移动底盘型号、轮关节名称及数量。"""
+"""读取底盘型号、轮关节名称、数量和模型参数。"""
 
-import argparse
+import sys
 
-from modi_sdk import RobotClient
+from chassis_client import ChassisClient, checked
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("chassis_id", help="System 配置中的 chassis_id")
-    parser.add_argument("--domain-id", type=int, default=0, help="DDS 域编号")
-    args = parser.parse_args()
-
-    config = RobotClient.Config()
-    config.target_robot_id = args.chassis_id
-    config.domain_id = args.domain_id
-    client = RobotClient(config)
-    if not client.start():
-        raise SystemExit("SDK 启动失败")
-
-    try:
-        model = client.chassis().model()
-        name = model.get_robot_name()
-        if not name:
-            raise SystemExit("未读取到底盘型号，请确认 System、chassis_id 和 DDS 域")
-        wheel_count = model.get_wheel_count()
-        if wheel_count < 0:
-            raise SystemExit(f"读取轮关节数量失败，错误码 {wheel_count}")
-        wheel_names = model.get_wheel_joint_names()
-        if len(wheel_names) != wheel_count:
-            raise SystemExit(f"返回 {len(wheel_names)} 个轮关节名，预期 {wheel_count} 个")
-
-        print(f"底盘型号 {name}")
-        print(f"轮关节（{wheel_count} 个）", "、".join(wheel_names) or "无")
-    finally:
-        client.stop()
+    with ChassisClient("modi_chassis_robot_model") as client:
+        model = client.model
+        print("底盘型号", checked(model.get_chassis_name()))
+        print("轮数", checked(model.get_wheel_count()), "轮关节", checked(model.get_wheel_joint_names()))
+        print("转向关节", checked(model.get_steering_joint_names()))
+        print("轮半径(m)", checked(model.get_wheel_radius()))
+        print("控制周期(s)", checked(model.get_control_period()))
+        print("线速度与角速度上限", checked(client.model.get_max_base_linear_speed()), checked(client.model.get_max_base_angular_speed()))
+        print("线加速度与角加速度上限", checked(model.get_max_base_linear_accel()),
+              checked(model.get_max_base_angular_accel()))
+        print("轮组安装位姿", checked(model.get_wheel_mount_poses()))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1)

@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import re
 import signal
 import sys
 import time
@@ -14,20 +15,16 @@ from rclpy.signals import SignalHandlerOptions
 class DualArmClient:
     """由示例主线程驱动节点，调用服务时同时分发话题回调。"""
 
-    def __init__(self, name: str, require_execution: bool):
+    def __init__(self, name: str):
         parser = argparse.ArgumentParser(description=sys.modules["__main__"].__doc__,
                                          allow_abbrev=False)
         parser.add_argument("robot_id", help="机器人的 system.robot_id")
-        parser.add_argument("--domain-id", type=int, help="默认沿用 ROS_DOMAIN_ID")
-        parser.add_argument("--execute", action="store_true", help="允许示例控制设备")
+        parser.add_argument("domain_id", type=int, help="DDS 域号（0～232）")
         options, self.args = parser.parse_known_args()
-        if "/" in options.robot_id or not options.robot_id:
-            parser.error("请传入机器人编号，不要包含斜杠")
-        if options.domain_id is not None and not 0 <= options.domain_id <= 232:
-            parser.error("--domain-id 必须为 0～232")
-        if require_execution and not options.execute:
-            parser.error("此示例会控制设备，请确认现场安全后显式传入 --execute")
-        self.execute = options.execute
+        if not re.fullmatch(r"[a-zA-Z0-9_]{1,64}", options.robot_id):
+            parser.error("设备 ID 应为 1～64 个字母、数字或下划线")
+        if not 0 <= options.domain_id <= 232:
+            parser.error("domain_id 必须是 0～232 的整数")
         self._interrupted = False
         self._motion_pending = False
         self._clients = {}
@@ -80,7 +77,7 @@ class DualArmClient:
         motion = path.startswith(("Motion/Move", "Motion/Follow"))
         writes = (motion or path.startswith(("Model/Set", "Force/Set"))
                   or path in ("Force/FcEnable", "Calibration/StartFrictionIdentification"))
-        if writes and (not self.running() or not self.execute):
+        if writes and not self.running():
             raise RuntimeError(f"已取消控制请求 {path}")
         previous = self._motion_pending
         if motion:

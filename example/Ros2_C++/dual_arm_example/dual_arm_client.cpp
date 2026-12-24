@@ -1,10 +1,14 @@
+#include <charconv>
+#include <string>
+#include <string_view>
+#include <cstdlib>
 #include "dual_arm_client.hpp"
+
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <csignal>
-#include <cstdlib>
 #include <iostream>
 #include <modi_system_msgs/srv/cancel_calibration.hpp>
 #include <modi_system_msgs/srv/fc_disable.hpp>
@@ -43,6 +47,7 @@
 #include <modi_system_msgs/srv/move_joint.hpp>
 #include <modi_system_msgs/srv/move_line.hpp>
 #include <modi_system_msgs/srv/move_line_waypoints.hpp>
+#include <modi_system_msgs/srv/move_spline.hpp>
 #include <modi_system_msgs/srv/set_cartesian_fc_params.hpp>
 #include <modi_system_msgs/srv/set_collision_residuals.hpp>
 #include <modi_system_msgs/srv/set_installation_position.hpp>
@@ -60,34 +65,34 @@ volatile std::sig_atomic_t interrupted = 0;
 }
 
 DualArmClient::DualArmClient(const int& argc, char** argv,
-                             const std::string& name,
-                             const bool& require_execution) {
-  const auto arguments = rclcpp::remove_ros_arguments(argc, argv);
-  for (std::size_t i = 1; i < arguments.size(); ++i) {
-    if (arguments[i] == "--help") {
-      std::cout << argv[0] << (require_execution ? " --execute" : "")
-                << " [示例选项] --ros-args -r __ns:=/机器人编号\n";
-      std::exit(0);
-    }
-    if (arguments[i] == "--execute")
-      execute_ = true;
-    else
-      args_.push_back(arguments[i]);
+                             const std::string& name) {
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                  std::string_view(argv[1]) == "-h");
+  if (argc < 3 || help) {
+    (help ? std::cout : std::cerr) << "用法 " << argv[0]
+                                   << " <robot_id> <domain_id> [示例选项]\n";
+    std::exit(help ? 0 : 2);
   }
-  if (require_execution && !execute_) {
-    throw std::invalid_argument(
-        "此示例会控制设备，请确认现场安全后显式传入 --execute");
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 || domain_id > 232) {
+    std::cerr << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
+    throw std::invalid_argument("设备 ID 或域号无效");
   }
+  args_.assign(argv + 3, argv + argc);
   // 中断只通知主循环退出，保留节点以便停止运动、取消辨识或退出力控。
-  rclcpp::init(argc, argv, rclcpp::InitOptions(),
-               rclcpp::SignalHandlerOptions::None);
+  rclcpp::InitOptions options;
+  options.set_domain_id(domain_id);
+  rclcpp::init(0, nullptr, options, rclcpp::SignalHandlerOptions::None);
   std::signal(SIGINT, [](int) { interrupted = 1; });
   std::signal(SIGTERM, [](int) { interrupted = 1; });
-  node_ = std::make_shared<rclcpp::Node>(name);
-  if (std::string(node_->get_namespace()) == "/") {
-    rclcpp::shutdown();
-    throw std::invalid_argument("请指定 --ros-args -r __ns:=/机器人编号");
-  }
+  node_ = std::make_shared<rclcpp::Node>(name, "/" + device_id);
 }
 
 DualArmClient::~DualArmClient() {
@@ -122,7 +127,7 @@ std::shared_ptr<typename Service::Response> DualArmClient::Call(
                       path.rfind("Force/Set", 0) == 0 ||
                       path == "Force/FcEnable" ||
                       path == "Calibration/StartFrictionIdentification";
-  if (writes && (!Running() || !execute_))
+  if (writes && !Running())
     throw std::runtime_error("已取消控制请求 " + path);
   const bool previous = motion_pending_;
   if (motion) motion_pending_ = true;
@@ -226,7 +231,6 @@ void DualArmClient::Stop() {
 bool DualArmClient::Running() const { return !interrupted && rclcpp::ok(); }
 rclcpp::Node::SharedPtr DualArmClient::node() const { return node_; }
 const std::vector<std::string>& DualArmClient::args() const { return args_; }
-bool DualArmClient::execute() const { return execute_; }
 
 // 仅实例化示例调用的服务，模板实现不进入头文件。
 #define MODI_ROS_SERVICE(Name)                  \
@@ -271,6 +275,7 @@ MODI_ROS_SERVICE(MoveCircle)
 MODI_ROS_SERVICE(MoveJoint)
 MODI_ROS_SERVICE(MoveLine)
 MODI_ROS_SERVICE(MoveLineWaypoints)
+MODI_ROS_SERVICE(MoveSpline)
 MODI_ROS_SERVICE(SetCartesianFcParams)
 MODI_ROS_SERVICE(SetCollisionResiduals)
 MODI_ROS_SERVICE(SetInstallationPosition)

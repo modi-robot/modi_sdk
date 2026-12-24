@@ -10,7 +10,7 @@ from dual_arm_client import DualArmClient
 
 
 def main():
-    with DualArmClient("modi_dual_arm_topic_publish", True) as client:
+    with DualArmClient("modi_dual_arm_topic_publish") as client:
         once = client.args == ["--once"]
         if client.args and not once:
             raise ValueError("仅支持 --once")

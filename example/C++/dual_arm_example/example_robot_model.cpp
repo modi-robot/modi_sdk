@@ -1,7 +1,9 @@
 // 双臂：打印整机关节/末端信息（末端通常为 2）
+#include <charconv>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "modi_sdk/robot_client.hpp"
@@ -13,12 +15,31 @@ void PrintVec(const std::string& label, const std::vector<double>& v) {
 }
 
 int main(int argc, char* argv[]) {
-  modi_sdk::RobotClient::Config config;
-  if (argc != 2) {
-    std::cerr << "Usage: " << argv[0] << " <robot_id>\n";
+  const bool help = argc > 1 && (std::string_view(argv[1]) == "--help" ||
+                                 std::string_view(argv[1]) == "-h");
+  if (argc != 3 || help) {
+    (help ? std::cout : std::cerr)
+        << "用法 " << argv[0] << " <robot_id> <domain_id>\n";
+    return help ? 0 : 2;
+  }
+  const std::string device_id(argv[1]);
+  const std::string_view domain(argv[2]);
+  int domain_id = 0;
+  const auto end = domain.data() + domain.size();
+  const auto parsed = std::from_chars(domain.data(), end, domain_id);
+  if (device_id.empty() || device_id.size() > 64 ||
+      device_id.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+          std::string::npos ||
+      parsed.ec != std::errc{} || parsed.ptr != end || domain_id < 0 ||
+      domain_id > 232) {
+    std::cerr
+        << "设备 ID 应为 1～64 个字母、数字或下划线，域号应为 0～232 的整数\n";
     return 2;
   }
-  config.target_robot_id = argv[1];
+  modi_sdk::RobotClient::Config config;
+  config.target_robot_id = device_id;
+  config.domain_id = domain_id;
   auto client = std::make_shared<modi_sdk::RobotClient>(config);
   auto model = client->Robot()->Model();
 
