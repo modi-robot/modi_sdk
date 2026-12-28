@@ -14,6 +14,8 @@
 | [5. 数据结构与数值含义](#5-数据结构与数值含义) | [规划状态](#51-plannerstatus) · [控制器类型](#52-controllertype) · [伺服状态](#53-servostate) · [充电状态](#531-chargingstate) · [故障码](#54-faultcode) · [警告码](#55-warningcode) · [系统状态机](#56-系统状态机) · [基础结构和数组顺序](#57-基础结构和数组顺序) · [电池数据](#58-电池分项数据) |
 | [6. 实时话题参考](#6-实时话题参考) | [消息结构](#61-消息数据结构) · [机器人订阅](#62-机器人实时订阅话题) · [机器人发布](#63-机器人实时发布话题) · [底盘订阅](#64-底盘实时订阅话题) · [使用注意事项](#65-使用注意事项) · [四方向融合安全状态](#66-四方向融合安全状态) |
 
+| [7. 相机 CameraApi](#7-cameraapi) | [相机方法](#71-相机方法) · [相机结果类型](#72-相机结果类型) · [等待与生命周期](#73-等待与生命周期) |
+
 ## 1. 通用约定
 
 | 项目 | 说明 |
@@ -776,3 +778,62 @@ Best Effort、历史深度 1；无电池配置时不注册或发布电池话题�
 | `kDanger` | `2` | 危险。 |
 | `kUnknown` | `3` | 状态未知，不能视为安全。 |
 
+
+
+## 7. CameraApi
+
+通过 `RobotClient::Camera()` 获取 `CameraApi`，头文件为 `modi_sdk/camera/camera_api.hpp`，数据类型定义在 `modi_sdk/type_def.hpp`。
+客户端使用与 `modi_camera_system` 相同的 DDS 域号，`target_robot_id` 填写服务端公共配置的 `system.chassis_id`；空 ID 使用无前缀。
+SDK 依赖 `modi_camera_msgs` 和 DDS，厂商 SDK 仅由服务端 HAL 使用。原生 ROS 2 路径见 [ROS 2 相机接口](MODI%20SDK%20ROS%202%20接口文档.md#7-相机接口)。
+
+### 7.1 相机方法
+
+共有 14 个方法，返回 `0` 表示成功，失败返回负错误码；查询失败时不修改调用方原有输出。调用方必须先检查错误码，再读取输出。
+
+| 接口 | 说明 |
+|---|---|
+| `GetCameraNames(names)` | 所有配置名，包含离线设备；Python 返回 `(rc, names)` |
+| `GetCameraInfo(name, info)` | 型号、序列号、固件、挂载坐标系、支持流和启用流 |
+| `GetCameraState(name, state)` | 在线、运行、录制、帧率、帧数和设备错误 |
+| `GetColorImage(name, image)` | 按需订阅 Color，保留格式和行跨度 |
+| `GetDepthImage(name, image)` | 按需订阅 Depth，原始深度值乘 `depth_unit_m` 得米 |
+| `GetFrameSet(name, frames)` | 按 `group_id` 配对彩色和深度，不做空间对齐 |
+| `GetIntrinsics(name, stream, intrinsics)` | 视频流名为 Color 或 Depth；需先启动对应流 |
+| `GetExtrinsics(name, from, to, extrinsics)` | 源流到目标流的变换，旋转按行排列，平移单位米；需先启动对应流 |
+| `SetCameraResolution(name, width, height)` | 单独设置宽高；同时为 `0` 由 SDK 选择尺寸，或同时为正数 |
+| `SetCameraFrameRate(name, fps)` | 单独设置帧率，`fps >= 0`，`0` 由 SDK 选择帧率 |
+| `StartCamera(name)` | 显式开始指定相机采集，对所有订阅者生效，返回整数错误码 |
+| `StopCamera(name)` | 停止指定相机采集和录制，其他设备不受影响，返回整数错误码 |
+| `StartRecording(name, path)` | 显式开始服务端录制，`path` 为新的 `.bag` 文件名，不能包含目录或路径分隔符 |
+| `StopRecording(name)` | 结束服务端录制，保持相机采集，返回整数错误码 |
+
+两个设置接口均须先停止采集，下次 `StartCamera` 时生效；接口不自动停止或重启设备。每次调用只更新对应参数，失败时保留原配置。宽高作为一对设置，须同时为 `0` 或同时为正数；帧率独立设置，不能为负数，分辨率与帧率互不覆盖。具体档位是否被硬件支持由下次启动时的厂商 SDK 检查。参数设置和启动成功后，SDK 清除此设备的订阅缓存，下次读取重新确认启用流。
+
+### 7.2 相机结果类型
+
+| 类型 | 主要字段与约定 |
+| --- | --- |
+| `CameraInfo` | `model`、`serial_number`、`firmware`、`link_name`、`streams`、`enabled_streams` |
+| `CameraState` | `online`、`running`、`recording`、`fps`、`frames`、`device_error_code` |
+| `CameraStamp` | `group_id`、传感器原始 `frame_number`、毫秒 `timestamp_ms`、`time_domain` |
+| `CameraImage` | `stamp`、`width`、`height`、`stride`、`format`、`depth_unit_m`、`data`；缓冲字节数为 `height × stride` |
+| `CameraFrameSet` | `color`、`depth`，具有相同的 `group_id` |
+| `CameraIntrinsics` | `width`、`height`、`fx`、`fy`、`cx`、`cy`、`distortion`、`coefficients` |
+| `CameraExtrinsics` | `rotation` 为按行排列的 3×3 矩阵，`translation_m` 为三轴米制平移 |
+
+图像结合 `format` 和 `stride` 解释，缓冲由结果独立持有。帧组配对不做空间对齐，也不保证不同相机同步。
+
+### 7.3 等待与生命周期
+
+服务调用最多等待 5 秒。彩色和深度图像通过独立 DDS 话题按需订阅，等候样本预算为 2 秒；数据读取时首次及之后每秒至多一次的自动元数据确认可能额外查询服务，再等待最多 5 秒，不能将整个读取调用视为固定 2 秒超时。客户端按最新样本读取，重复调用可能跳帧。同一 `CameraApi` 实例调用串行，请避免在实时控制回调中等待图像。单独读取两路图像不保证同组。
+
+设备状态说明：`online` 表示正在输出新鲜完整图像组，停止或完整帧超时为 `false`；`running` 表示采集管线已启动。`device_error_code` 使用公共错误码目录的 `CameraHalError`，0 表示设备无异常；查询接口返回 0 不代表设备正在输出，必须检查查询结果的设备状态。异常文本通过错误码目录解析，不随状态重复传输。
+
+`RobotClient::Start()` / Python `client.start()` 和 `Stop()` / `client.stop()` 只管理本地通信生命周期，不自动调用 `StartCamera` 或 `StopCamera`。图像查询不自动开始采集；录制只由显式录制接口控制。
+
+停止或销毁 RobotClient 会释放本实例的相机订阅和独立服务通道。外部保留的 CameraApi 句柄随后返回 `SdkError::kServiceUnavailable`，包括从未调用 Start 的客户端。该操作不向服务端发送 StopCamera，其他客户端仍可使用相机。
+
+支持同一底盘下按 `name` 区分多台相机，不同底盘按 `target_robot_id` 对应的 `system.chassis_id` 隔离。SDK 不绑定 D435i，未启用或不支持的流返回 `SdkError::kUnsupportedOperation`。图像缓冲由返回值独立持有。
+
+
+相机服务通道和数据订阅复用 `RobotClient` 的 `modi_logger::LoggerPtr`。`Config.log_file_path` 在进程首次初始化公共日志器时生效，空值沿用 `log/modi.log`；SDK 会记录远端服务返回的错误原文，诊断日志不包含图像。

@@ -12,7 +12,7 @@
 | [4. 底盘 ChassisApi](#4-chassisapi) | [模型](#41-chassismodelapi) · [状态](#42-chassisstateapi) · [电池查询](#421-电池分项查询) · [超声波雷达](#422-超声波雷达距离查询) · [运动控制](#43-chassismotionapi) · [设备管理与回充](#44-chassismanagerapi) · [建图与定位](#45-chassisslamapi) |
 | [5. 数据结构与数值含义](#5-数据结构与数值含义) | [规划状态](#51-plannerstatus) · [控制器类型](#52-controllertype) · [伺服状态](#53-servostate) · [充电状态](#531-chargingstate) · [故障码](#54-faultcode) · [警告码](#55-warningcode) · [系统状态机](#56-系统状态机) · [数据对象](#57-基础结构和数组顺序) · [电池数据](#58-电池分项数据) · [关节控制参数](#59-jointcontrolparam) |
 | [6. 实时话题参考](#6-实时话题参考) | [关节状态](#61-关节状态订阅) · [基座位姿](#62-基座位姿发布) · [原始点云](#63-原始点云订阅) |
-| [7. 相机 CameraApi](#7-cameraapi) | [图像与传感器](#71-图像与传感器) · [相机数据结构](#72-相机数据结构) |
+| [7. 相机 CameraApi](#7-cameraapi) | [图像与传感器](#71-图像与传感器) · [相机数据结构](#72-相机数据结构) · [等待与生命周期](#73-等待与生命周期) |
 
 ## 1. 通用约定
 
@@ -711,38 +711,51 @@ if code:
 
 ## 7. CameraApi
 
-### 7.1 图像与传感器
+### 7.1 图像与控制
 
-通过 `client.camera()` 获取 `CameraApi`。相机名称由 `get_camera_names()` 返回。红外流索引 1 为左侧，2 为右侧。
+通过 `from py_modi_sdk import RobotClient` 和 `client.camera()` 获取 `CameraApi`。相机名称由 `get_camera_names()` 返回。
+`target_robot_id` 使用相机服务公共配置的 `system.chassis_id`，DDS 域号须相同。共有 14 个方法，查询返回 `(rc, value)`，控制和设置返回整数错误码；仅在错误码为 `0` 时读取查询结果。
 
 | 接口 | 参数说明 | 返回值 | 说明 |
 |---|---|---|---|
 | `get_camera_info(name)` | 相机名称 `str` | `tuple[int, CameraInfo]` | 相机信息。 |
 | `get_camera_names()` | 无 | `tuple[int, list[str]]` | 相机名称。 |
 | `get_camera_state(name)` | 相机名称 `str` | `tuple[int, CameraState]` | 运行和录制状态。 |
-| `get_color_depth_cloud(name)` | 相机名称 `str` | `tuple[int, CameraColorDepthCloud]` | 彩色深度点云。 |
 | `get_color_image(name)` | 相机名称 `str` | `tuple[int, CameraImage]` | 彩色图。 |
 | `get_depth_image(name)` | 相机名称 `str` | `tuple[int, CameraImage]` | 深度图。 |
 | `get_extrinsics(name, from, to)` | 相机名称 `str`、源数据流 `str`、目标数据流 `str` | `tuple[int, CameraExtrinsics]` | 读取两路数据流之间的外参。`from` 是 Python 保留字，请按位置传参。 |
-| `get_frame_set(name)` | 相机名称 `str` | `tuple[int, CameraFrameSet]` | 同步帧组。 |
-| `get_imu_data(name)` | 相机名称 `str` | `tuple[int, CameraImuData]` | 惯性测量。 |
-| `get_infrared_image(name, index)` | 相机名称 `str`、红外流索引 `int` | `tuple[int, CameraImage]` | 红外图像。 |
-| `get_intrinsics(name, stream)` | 相机名称 `str`、数据流名称 `str` | `tuple[int, CameraIntrinsics]` | 流内参。 |
+| `get_frame_set(name)` | 相机名称 `str` | `tuple[int, CameraFrameSet]` | 按同一相机的 `group_id` 配对彩色和深度，不做空间对齐。 |
+| `get_intrinsics(name, stream)` | 相机名称 `str`、数据流名称 `str` | `tuple[int, CameraIntrinsics]` | Color 或 Depth 的内参。 |
+| `set_camera_resolution(name, width, height)` | 相机名 `str`、宽高 `int`；同时为 `0` 或同时为正数 | `int` 错误码 | 单独设置分辨率，`0` 使用 SDK 默认尺寸。 |
+| `set_camera_frame_rate(name, fps)` | 相机名 `str`、帧率 `int >= 0` | `int` 错误码 | 单独设置帧率，`0` 使用 SDK 默认值。 |
 | `start_camera(name)` | 相机名称 `str` | `int` 错误码 | 启动相机。 |
 | `start_recording(name, path)` | 相机名称 `str`、服务端录制文件名 `str` | `int` 错误码 | 开始录制。 |
 | `stop_camera(name)` | 相机名称 `str` | `int` 错误码 | 停止相机。 |
 | `stop_recording(name)` | 相机名称 `str` | `int` 错误码 | 结束录制。 |
 
+两个独立设置接口均须停止采集后调用，下次启动生效，不自动停启设备，每次只修改对应参数。硬件档位在下次启动时由厂商 SDK 检查。`start_recording` 的 `path` 是服务端新的 `.bag` 文件名，不能包含目录或路径分隔符。
+
 ### 7.2 相机数据结构
 
 | 数据对象 | 字段 | 说明 |
 |---|---|---|
-| `CameraColorDepthCloud` | `height`、`rgb`、`stamp`、`width`、`xyz_m` | 彩色深度点云的尺寸、坐标（m）、颜色和时间戳。 |
 | `CameraExtrinsics` | `rotation`、`translation_m` | 数据流之间的旋转矩阵和平移向量（m）。 |
-| `CameraFrameSet` | `color`、`depth`、`infrared` | 同一组的彩色、深度及红外图像。 |
+| `CameraFrameSet` | `color`、`depth` | 同一组的彩色和深度图像。 |
 | `CameraImage` | `data`、`depth_unit_m`、`format`、`height`、`stamp`、`stride`、`width` | 图像尺寸、格式、行跨度、原始数据、深度单位和时间戳。 |
-| `CameraImuData` | `accel_stamp`、`acceleration`、`angular_velocity`、`gyro_stamp` | 加速度、角速度和各自的采样时间戳。 |
-| `CameraInfo` | `enabled_streams`、`firmware`、`link_name`、`model`、`serial_number`、`streams` | 设备型号、序列号、固件和数据流。 |
+| `CameraInfo` | `enabled_streams`、`firmware`、`link_name`、`model`、`serial_number`、`streams` | `streams` 为硬件支持的 Color、Depth 流，`enabled_streams` 为配置启用流。 |
 | `CameraIntrinsics` | `coefficients`、`cx`、`cy`、`distortion`、`fx`、`fy`、`height`、`width` | 图像尺寸、焦距、主点和畸变参数。 |
 | `CameraStamp` | `frame_number`、`group_id`、`time_domain`、`timestamp_ms` | 帧号、分组编号、时钟域和时间戳（ms）。 |
 | `CameraState` | `device_error_code`、`fps`、`frames`、`online`、`recording`、`running` | 在线、运行、录制状态、帧率和设备错误码。 |
+
+
+`CameraImage.data` 为不可变 `bytes`，属性访问会复制完整缓冲；结果对象释放或客户端停止后，已取得的 bytes 仍有效。
+图像按 `format` 与 `stride` 解释，深度原值乘 `depth_unit_m` 得米。`CameraState.online` 表示有新鲜完整图像组，`running` 表示管线已启动；成功查询不代表正在输出，仍需检查设备状态和 `device_error_code`。
+
+### 7.3 等待与生命周期
+
+服务最多等待 5 秒，数据查询的样本等待预算为 2 秒；首次及之后每秒至多一次的元数据确认可能额外等待服务，整个读取调用不保证在 2 秒内结束。同一 `CameraApi` 的方法调用串行，按最新样本读取可能跳帧，单独读取多路图像不保证同组。
+`-201004`（`SdkError::kUnsupportedOperation`）既可能是硬件不支持，也可能是配置未启用，应结合 `streams` 与 `enabled_streams` 解释；`-202002` 仅表示超时，不能作为型号不支持的证据。
+`client.start()` / `client.stop()` 只管理本地通信，不自动调用 `start_camera` 或 `stop_camera`；停止客户端后，外部保留的相机句柄返回服务不可用，不影响其他客户端使用服务端相机。
+查询失败时返回新的默认输出对象；先检查 `rc`，不要读取失败结果。服务通道与数据订阅复用 SDK 的 `modi_logger`，可通过 `RobotClient.Config.log_file_path` 指定诊断日志路径。
+
+单相机和双相机的图像获取频率统计见 [Python 相机示例](../example/Python/README.md#相机示例)。

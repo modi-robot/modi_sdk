@@ -1,6 +1,6 @@
 # MODI SDK ROS 2 接口文档
 
-本文以表格形式说明 MODI 机械臂和底盘的 ROS 2 服务、话题和消息类型。字段类型和顺序以发布包配套的 `modi_system_msgs` 为准。
+本文以表格形式说明 MODI 机械臂、底盘和相机的 ROS 2 服务、话题和消息类型。机械臂和底盘使用 `modi_system_msgs`，相机使用 `modi_camera_msgs`；字段类型和顺序以发布包配套消息为准。
 
 ## 目录
 
@@ -13,11 +13,13 @@
 | [5. 数据结构与数值含义](#5-数据结构与数值含义) | [规划状态](#51-plannerstatus) · [控制器类型](#52-controllertype) · [伺服状态](#53-servostate) · [充电状态](#531-chargingstate) · [故障码](#54-faultcode) · [警告码](#55-warningcode) · [系统状态机](#56-系统状态机) · [基础结构和数组顺序](#57-基础结构和数组顺序) · [电池数据](#58-电池分项数据) |
 | [6. 实时话题参考](#6-实时话题参考) | [消息结构](#61-消息数据结构) · [机器人订阅](#62-机器人实时订阅话题) · [机器人发布](#63-机器人实时发布话题) · [底盘订阅](#64-底盘实时订阅话题) · [底盘发布](#65-底盘实时发布话题) |
 
+| [7. 相机接口](#7-相机接口) | 相机服务、传感器话题与帧组配对 |
+
 ## 1. 通用约定
 
 | 项目 | 说明 |
 |---|---|
-| 接口包 | `modi_system_msgs`。服务类型使用 `modi_system_msgs/srv/` 前缀，消息类型使用 `modi_system_msgs/msg/` 前缀。 |
+| 接口包 | 机械臂和底盘使用 `modi_system_msgs`，相机使用 `modi_camera_msgs`；服务类型前缀为对应包的 `/srv/`，消息为 `/msg/`。 |
 | 机械臂命名空间 | `/<robot_id>`。将 `<robot_id>` 整体替换为 [`system.robot_id`](机械臂快速开发指南.md#获取机器人-id-和-dds-域号)。 |
 | 底盘命名空间 | `/<chassis_id>`。将 `<chassis_id>` 整体替换为 [`system.chassis_id`](底盘快速开发指南.md#获取底盘-id-和-dds-域号)。 |
 | DDS 域号 | `ROS_DOMAIN_ID` 与目标设备的 DDS 域号一致，范围 0～232。 |
@@ -730,3 +732,39 @@
 | ROS 2 话题名 | 消息类型 | 数据内容 | 典型用途 |
 |---|---|---|---|
 | `/<chassis_id>/Chassis/Motion/JoystickCommand` | `modi_system_msgs/msg/BaseVelocity` | `linear_x`、`linear_y`、`angular_z` | 摇杆速度指令，会驱动底盘。 |
+
+
+## 7. 相机接口
+
+`rclcpp` 使用 `modi_camera_msgs::srv` 和 `modi_camera_msgs::msg` 中的类型，`rclpy` 使用 `modi_camera_msgs.srv` 和 `modi_camera_msgs.msg`。服务前缀为 `/<chassis_id>/Camera`；空 ID 的前缀为 `/Camera`。
+
+共有 11 个服务：
+
+| 服务后缀 | ROS 服务类型 |
+| --- | --- |
+| `GetCameraNames` | `modi_camera_msgs/srv/GetCameraNames` |
+| `GetCameraInfo` | `modi_camera_msgs/srv/GetCameraInfo` |
+| `GetCameraState` | `modi_camera_msgs/srv/GetCameraState` |
+| `GetIntrinsics` | `modi_camera_msgs/srv/GetCameraIntrinsics` |
+| `GetExtrinsics` | `modi_camera_msgs/srv/GetCameraExtrinsics` |
+| `SetCameraResolution` | `modi_camera_msgs/srv/SetCameraResolution` |
+| `SetCameraFrameRate` | `modi_camera_msgs/srv/SetCameraFrameRate` |
+| `StartCamera` | `modi_camera_msgs/srv/StartCamera` |
+| `StopCamera` | `modi_camera_msgs/srv/StopCamera` |
+| `StartRecording` | `modi_camera_msgs/srv/StartCameraRecording` |
+| `StopRecording` | `modi_camera_msgs/srv/StopCameraRecording` |
+
+请求中的 `name` 为服务端配置的逻辑名称，枚举请求不含 `name`。响应的 `error_code` 为本次调用结果，读取其他字段前须先确认其为 0。服务类型名称与路径后缀在内参、外参、录制启停四项上不同，以表中映射为准。
+
+数据话题位于服务前缀下的 `/<name>/`，共两路；发布端使用 Best Effort、Volatile、Keep Last 深度 2。
+
+| 话题后缀 | ROS 消息类型 |
+| --- | --- |
+| `Color` | `modi_camera_msgs/msg/CameraImage` |
+| `Depth` | `modi_camera_msgs/msg/CameraImage` |
+
+原生 ROS 2 没有单独的 FrameSet 服务或话题。调用方根据 `GetCameraInfo.enabled_streams` 选择图像通道，按同一相机、相同 `group_id` 组合完整帧组；丢帧时跳过不完整组，不按到达时间混合图像。
+
+
+两个设置服务仅允许停止采集后调用，每次只改对应参数，下次 `StartCamera` 生效；宽高须同时为 `0` 或同时为正数，帧率不得为负数，`0` 表示 SDK 默认值。
+客户端与服务端必须使用包含这两个设置服务的同版 `modi_camera_msgs` 和 DDS 类型注册。数据只在显式启动采集后发布，录制只由显式录制服务控制。

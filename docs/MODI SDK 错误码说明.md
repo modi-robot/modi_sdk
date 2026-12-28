@@ -586,7 +586,6 @@
 | -421003 | CAMERA_HAL_STOP_FAILED | CameraHalError::kStopFailed | 停止失败 | 停止相机采集或释放设备失败。 | 检查设备连接与停止日志，必要时重新连接设备。 |
 | -421004 | CAMERA_HAL_STREAM_FAILED | CameraHalError::kStreamFailed | 数据流异常 | 相机数据的读取、处理或输出失败。 | 检查设备连接、数据格式和采集发布日志。 |
 | -421005 | CAMERA_HAL_FRAME_TIMEOUT | CameraHalError::kFrameTimeout | 图像组超时 | 启动后超过一秒未收到新的完整图像组。 | 检查相机连接、启用流和带宽，恢复后自动更新状态。 |
-| -421006 | CAMERA_HAL_IMU_TIMEOUT | CameraHalError::kImuTimeout | 惯性数据超时 | 已启用的加速度计或陀螺仪超过一秒未更新。 | 检查惯性流和设备连接，视频流仍可独立输出。 |
 
 ## 12. Modi Client
 

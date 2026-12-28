@@ -5,7 +5,7 @@
 <h1 align="center">MODI SDK</h1>
 
 <p align="center">
-  面向 MODI 机械臂和移动底盘的 Linux 开发套件
+  面向 MODI 机械臂、移动底盘和相机的 Linux 开发套件
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 ---
 
-MODI SDK 通过 Fast DDS 与控制器上的 `modi_system` 通信，支持双臂、移动底盘和相机。
+MODI SDK 通过 Fast DDS 与控制器上的 `modi_system`、`modi_camera_system` 通信，支持双臂、移动底盘和相机。
 首次使用请先[下载 SDK](#下载-sdk)，再按设备选择[机械臂快速开发指南](docs/机械臂快速开发指南.md)或[底盘快速开发指南](docs/底盘快速开发指南.md)。
 
 直接使用 Python SDK 或 C++ SDK 均无需安装 ROS 2。
@@ -50,7 +50,15 @@ MODI SDK 通过 Fast DDS 与控制器上的 `modi_system` 通信，支持双臂�
 | 设备管理 | 提供上下电、抱闸、故障清除、急停和状态机查询 |
 | 末端与 IO | 支持数字 IO 和[工具板 EG2 夹爪](docs/MODI%20SDK%20C++%20接口文档.md#38-eefapi) |
 | 移动底盘 | 支持底盘模型、状态、速度、位姿运动和安全管理 |
+| 相机 | 支持启停、独立参数设置、状态、标定、彩色和深度图像、帧组及服务端录制 |
 | 实时话题 | 提供固定周期的实时订阅与发布回调 |
+
+相机通过 C++ `RobotClient::Camera()` 或 Python `client.camera()` 使用，
+`target_robot_id` 填写相机服务公共配置的 `system.chassis_id`，DDS 域号须一致。
+完整接口见 [C++ CameraApi](docs/MODI%20SDK%20C++%20接口文档.md#7-cameraapi)、
+[Python CameraApi](docs/MODI%20SDK%20Python%20接口文档.md#7-cameraapi) 和
+[原生 ROS 2 相机接口](docs/MODI%20SDK%20ROS%202%20接口文档.md#7-相机接口)。
+分辨率和帧率设置接口仅允许停止采集后调用，下次启动生效。
 
 ## 支持环境
 
@@ -60,7 +68,7 @@ MODI SDK 通过 Fast DDS 与控制器上的 `modi_system` 通信，支持双臂�
 | 处理器架构 | x86_64、ARM64（aarch64） |
 | Python | 标准 CPython 3.10、3.11、3.12 或 3.13 |
 | C++ | 支持 C++17 的编译器和 CMake 3.16 或更高版本 |
-| 服务端 | 与 SDK 版本兼容的 `modi_system` |
+| 服务端 | 与 SDK 版本兼容的 `modi_system`；相机使用 `modi_camera_system` |
 | 通信 | Fast DDS，两端的 Domain ID 应一致，消息和 QoS 配置应兼容 |
 
 ## 下载 SDK
@@ -113,7 +121,8 @@ python -c 'from py_modi_sdk import RobotClient; print(RobotClient.Config())'
 | [机械臂快速开发指南](docs/机械臂快速开发指南.md) | [关节位置、速度和力矩](docs/机械臂快速开发指南.md#运行-c-示例) | [整机状态和关节角度](docs/机械臂快速开发指南.md#运行-python-示例) | [订阅关节位置](docs/机械臂快速开发指南.md#运行-ros-2-示例) |
 | [底盘快速开发指南](docs/底盘快速开发指南.md) | [底盘速度、位姿和轮组反馈](docs/底盘快速开发指南.md#运行-c-示例) | [底盘状态和轮速](docs/底盘快速开发指南.md#运行-python-示例) | [订阅底盘速度](docs/底盘快速开发指南.md#运行-ros-2-示例) |
 
-运行示例程序时，依次传入设备 ID 和 DDS 域号（`0`～`232`）。机械臂填写 `system.robot_id`，底盘填写 `system.chassis_id`。可选参数放在域号之后。
+机械臂和底盘示例依次传入设备 ID 和 DDS 域号（`0`～`232`）。机械臂填写 `system.robot_id`，底盘填写 `system.chassis_id`。可选参数放在域号之后。
+相机示例使用 `chassis_id camera_name --domain-id 域号`，见 [Python 相机示例](example/Python/README.md#相机示例)。
 
 要在自己的 C++ 工程中使用 SDK，请参阅[读取机械臂关节角度](docs/机械臂快速开发指南.md#创建独立-c-工程)或[读取底盘速度](docs/底盘快速开发指南.md#创建独立-c-工程)。
 
@@ -125,6 +134,9 @@ python -c 'from py_modi_sdk import RobotClient; print(RobotClient.Config())'
 | Python SDK | [`example/Python/dual_arm_example`](example/Python/dual_arm_example)（18 个） | [`example/Python/chassis_example`](example/Python/chassis_example)（15 个） | [Python SDK](example/Python/README.md) |
 | ROS 2 C++ | [`example/Ros2_C++/dual_arm_example`](example/Ros2_C++/dual_arm_example)（17 个） | [`example/Ros2_C++/chassis_example`](example/Ros2_C++/chassis_example)（16 个） | [ROS 2 C++](example/Ros2_C++/README.md) |
 | ROS 2 Python | [`example/Ros2_Python/dual_arm_example`](example/Ros2_Python/dual_arm_example)（17 个） | [`example/Ros2_Python/chassis_example`](example/Ros2_Python/chassis_example)（16 个） | [ROS 2 Python](example/Ros2_Python/README.md) |
+
+相机提供 [单相机](example/Python/camera_example/example_camera.py) 和 [双相机](example/Python/camera_example/example_two_cameras.py) Python 示例，在终端统计彩色和深度图像的获取频率。
+用法见 [Python 示例说明](example/Python/README.md#相机示例)。
 
 **运动、辨识和参数设置示例启动后可能直接驱动设备或修改配置。** 首次连接请先用 `example_robot_state` 读取状态。
 SDK 和 ROS 2 的 `example_rt_topic` 默认会驱动双臂。Python SDK 和两个 ROS 2 版本可加 `--read-only` 持续只读，或加 `--once` 只读一次。

@@ -1,6 +1,6 @@
 # MODI Python SDK 示例
 
-使用 `py_modi_sdk` 可以读取双臂和底盘状态、查看夹爪反馈、发送关节目标和接收雷达点云。
+使用 `py_modi_sdk` 可以读取双臂和底盘状态、查看夹爪反馈、发送关节目标、接收雷达点云和读取相机数据。
 示例脚本位于 [SDK 发布包](../../README.md#下载-sdk-包) 的 `example/Python/` 目录。
 完整列表见[示例中心](../../README.md#示例中心)，方法参数和返回值见 [Python 接口文档](../../docs/MODI%20SDK%20Python%20接口文档.md)。请使用与示例配套的 Python SDK 版本。
 
@@ -27,7 +27,8 @@ conda activate modi-sdk
 cd example/Python
 ```
 
-所有示例都按顺序传入设备 ID 和 DDS 域号（`0`～`232`）。其余参数均可选，放在域号之后。
+机械臂和底盘示例按顺序传入设备 ID 和 DDS 域号（`0`～`232`），其余参数放在域号之后。
+相机示例传入 `chassis_id camera_name --domain-id 域号`，域号默认 `0`。
 
 ## 双臂
 
@@ -114,3 +115,48 @@ python chassis_example/example_lidar_point_cloud.py "$CHASSIS_ID" "$ROS_DOMAIN_I
 | `frame_id` | 雷达坐标系名称 |
 | `timestamp_ns` | 该帧的 UTC 时间戳，单位为纳秒 |
 | `points` | 该帧的点数 |
+
+
+## 相机示例
+
+[单相机示例](camera_example/example_camera.py) 和 [双相机示例](camera_example/example_two_cameras.py) 直接调用 `py_modi_sdk`，在终端统计彩色和深度图像的获取频率，每秒刷新一次。
+服务端先启动 `modi_camera_system`，DDS 域号与 SDK 一致；`CHASSIS_ID` 使用服务端公共配置的 `system.chassis_id`，相机名称使用服务端配置中的逻辑名称。
+
+```bash
+CHASSIS_ID=你的_chassis_id
+ROS_DOMAIN_ID=0
+python3 -B camera_example/example_camera.py "$CHASSIS_ID" gemini335lg_1 --domain-id "$ROS_DOMAIN_ID"
+python3 -B camera_example/example_two_cameras.py "$CHASSIS_ID" gemini335lg_1 gemini305_1 --domain-id "$ROS_DOMAIN_ID"
+```
+
+示例通过 SDK 为停止状态的相机设置 1280×720、30 FPS 后启动；已运行的相机沿用当前采集参数。
+读取格式为 RGB8 和 Z16，按 SDK 成功取得的新样本统计频率。SDK 获取频率与相机采集频率是不同口径。
+按 Ctrl+C 退出，示例只停止自身成功启动的相机，不保存图像或录制数据。
+相机全部 14 个方法见 [Python CameraApi](../../docs/MODI%20SDK%20Python%20接口文档.md#7-cameraapi)。
+
+### 源码构建和工作区部署
+
+源码构建的 `MODI_SDK_BUILD_PYTHON` 默认开启，Python 包名为 `py_modi_sdk`，C++ 和 ROS 2 包名仍是 `modi_sdk`。
+SDK 本身不需要 ROS 2，也不需要额外的图形依赖。部署绑定位于包前缀下的 `lib/python3.10/site-packages/py_modi_sdk/`，加载部署工作区的 `install/setup.bash` 后自动加入 `PYTHONPATH`。
+
+服务入口为 `ros2 run modi_camera_system run_triple_camera.sh`；服务默认不采集，由 Python 示例调用 `StartCamera`。
+加载 ROS 2 和部署工作区后，安装版示例可直接运行：
+
+```bash
+python3 -B "$(ros2 pkg prefix --share modi_sdk)/example/Python/camera_example/example_camera.py" \
+  实际chassis_id gemini335lg_1 --domain-id 0
+python3 -B "$(ros2 pkg prefix --share modi_sdk)/example/Python/camera_example/example_two_cameras.py" \
+  实际chassis_id gemini335lg_1 gemini305_1 --domain-id 0
+```
+
+服务与 SDK 客户端应使用相同运行用户。服务以 root 运行时，在已经加载部署工作区的终端中执行：
+
+```bash
+sudo -k env PYTHONPATH="${PYTHONPATH:-}" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
+  MODI_WS_ROOT="${MODI_WS_ROOT:-$HOME/modi_ws}" \
+  python3 -B "$(ros2 pkg prefix --share modi_sdk)/example/Python/camera_example/example_camera.py" \
+  实际chassis_id gemini335lg_1 --domain-id 0
+```
+
+SDK 诊断日志通过 `config.log_file_path` 写入工作区的 `log/camera/modi_camera_client_<uid>_<pid>.log`。
+工作区优先取 `MODI_WS_ROOT`，否则取 `SUDO_USER` 对应用户或当前用户的 `~/modi_ws`；日志不包含图像。
